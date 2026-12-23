@@ -2,8 +2,8 @@
     RootModule        = 'ToolFault.psm1'
     ModuleVersion     = '0.1.0'
     GUID              = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f8a7b6c5d'
-    Author            = 'ToolFault Contributors'
-    CompanyName       = 'ToolFault'
+    Author            = 'Jeffrey Snover'
+    CompanyName       = 'Jeffrey Snover'
     Copyright         = '(c) 2026 Jeffrey Snover. MIT License.'
     Description       = 'PowerShell 7 module that treats a missing command as a page fault: resolves a catalog or index recipe, prompts for consent, installs dependencies and the tool, refreshes PATH, verifies the binary, and resumes execution.'
     PowerShellVersion = '7.4'
@@ -34,6 +34,7 @@
     AliasesToExport   = @()
     FileList          = @(
         'CATALOG.md',
+        'LICENSE.txt',
         'ToolFault.psd1',
         'ToolFault.psm1',
         'Catalog\linux.json',
@@ -75,8 +76,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolFault', 'PSEdition_Core', 'Windows')
-            ProjectUri   = 'https://github.com/toolfault/toolfault'
-            ReleaseNotes = 'Initial implementation of ToolFault design spec with 200-tool Windows seed catalog.'
+            ReleaseNotes = '0.1.0: first release. Missing commands become a plan, a consent prompt, an install and a resume, from a 200-tool Windows catalog. Post-install setup for identity, sign-in, shell init and services. No recipe is install-tested yet.'
         }
     }
 }
