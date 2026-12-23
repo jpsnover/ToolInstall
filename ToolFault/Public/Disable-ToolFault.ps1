@@ -30,4 +30,11 @@ function Disable-ToolFault {
             Set-Content -LiteralPath $PROFILE -Value $lines -Encoding utf8
         }
     }
+    if ($Persist) {
+        $managed = Get-ToolFaultProfilePath
+        if (-not [string]::IsNullOrWhiteSpace($managed) -and (Test-Path -LiteralPath $managed) -and
+            $PSCmdlet.ShouldProcess($managed, 'Remove the ToolFault-managed shell init block')) {
+            $null = Set-ToolFaultProfileBlock -Lines @()
+        }
+    }
 }

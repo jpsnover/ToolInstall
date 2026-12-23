@@ -226,6 +226,21 @@ function Initialize-ToolFaultCatalogIndex {
         }
     }
 
+    # Shipped setup declarations live beside the catalog: Catalog/<os>.setup.json, keyed by tool id.
+    $setupPath = Join-Path (Join-Path $script:ModuleRoot 'Catalog') "$OS.setup.json"
+    if (Test-Path -LiteralPath $setupPath) {
+        try {
+            $setupData = Get-Content -LiteralPath $setupPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            foreach ($prop in $setupData.setup.PSObject.Properties) {
+                if ($mergedById.ContainsKey($prop.Name)) {
+                    $mergedById[$prop.Name] | Add-Member -NotePropertyName 'setup' -NotePropertyValue @($prop.Value) -Force
+                }
+            }
+        } catch {
+            Add-ToolFaultTrace "Failed reading setup declarations '$setupPath': $($_.Exception.Message)"
+        }
+    }
+
     if ($null -ne $learnedData) {
         if ($null -ne $learnedData.preferences) {
             foreach ($prop in $learnedData.preferences.PSObject.Properties) {
@@ -360,7 +375,8 @@ function Add-ToolFaultObservation {
         [string]$Runtime,
         [string]$ErrorMessage,
         [psobject]$EnvApplied,
-        [string]$SessionInitApplied
+        [string]$SessionInitApplied,
+        [object[]]$Setup = @()
     )
 
     $plat = Get-ToolFaultPlatformInfo
@@ -392,6 +408,7 @@ function Add-ToolFaultObservation {
     if ($ErrorMessage)       { $obs['error']       = $ErrorMessage }
     if ($EnvApplied)         { $obs['env']         = $EnvApplied }
     if ($SessionInitApplied) { $obs['sessionInit'] = $SessionInitApplied }
+    if (@($Setup).Count -gt 0) { $obs['setup'] = @($Setup | ForEach-Object { [ordered]@{ id = $_.Id; result = $_.Result } }) }
 
     $obsObj = [pscustomobject]$obs
 

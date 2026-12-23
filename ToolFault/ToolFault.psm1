@@ -23,6 +23,11 @@ $script:TraceLog = [System.Collections.Generic.List[psobject]]::new()
 $script:ConsoleAdapter = $null
 $script:ProcessRunnerOverride = $null
 $script:ElevatedStartOverride = $null
+$script:SetupCommandOverride = $null
+$script:SessionInitOverride = $null
+$script:OSDisplayNameOverride = $null
+$script:CachedOSDisplayName = $null
+$script:ResumeCaptureOriginOverride = $null
 $script:InstalledCommandOverride = $null
 
 # Load private implementation files in deterministic order
@@ -35,6 +40,7 @@ $privateOrder = @(
     'PathManager.ps1',
     'Resolvers.ps1',
     'Mechanisms.ps1',
+    'Setup.ps1',
     'Planner.ps1',
     'Consent.ps1',
     'Handler.ps1'

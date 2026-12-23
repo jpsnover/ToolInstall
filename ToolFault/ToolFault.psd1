@@ -21,7 +21,13 @@
         'Get-ToolFaultHistory',
         'Get-ToolFaultConfig',
         'Set-ToolFaultConfig',
-        'Register-ToolFaultResolver'
+        'Register-ToolFaultResolver',
+        'Get-ToolFaultSetup',
+        'Invoke-ToolFaultSetup',
+        'Get-ToolFaultSetupProfile',
+        'Set-ToolFaultSetupProfile',
+        'Export-ToolFaultSetupProfile',
+        'Import-ToolFaultSetupProfile'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
@@ -33,6 +39,7 @@
         'Catalog\linux.json',
         'Catalog\macos.json',
         'Catalog\windows.json',
+        'Catalog\windows.setup.json',
         'Private\Audit.ps1',
         'Private\Catalog.ps1',
         'Private\Config.ps1',
@@ -43,18 +50,25 @@
         'Private\Planner.ps1',
         'Private\Platform.ps1',
         'Private\Resolvers.ps1',
+        'Private\Setup.ps1',
         'Private\Typo.ps1',
         'Public\Disable-ToolFault.ps1',
         'Public\Enable-ToolFault.ps1',
         'Public\Export-ToolFaultRecipe.ps1',
+        'Public\Export-ToolFaultSetupProfile.ps1',
         'Public\Find-ToolFaultRecipe.ps1',
         'Public\Get-ToolFaultConfig.ps1',
         'Public\Get-ToolFaultHistory.ps1',
         'Public\Get-ToolFaultRecipe.ps1',
+        'Public\Get-ToolFaultSetup.ps1',
+        'Public\Get-ToolFaultSetupProfile.ps1',
+        'Public\Import-ToolFaultSetupProfile.ps1',
         'Public\Invoke-ToolFault.ps1',
+        'Public\Invoke-ToolFaultSetup.ps1',
         'Public\Register-ToolFaultResolver.ps1',
         'Public\Resolve-ToolFault.ps1',
         'Public\Set-ToolFaultConfig.ps1',
+        'Public\Set-ToolFaultSetupProfile.ps1',
         'Public\Test-ToolFaultRecipe.ps1',
         'Public\Update-ToolFaultCatalog.ps1'
     )

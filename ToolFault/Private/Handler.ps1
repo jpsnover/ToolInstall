@@ -220,7 +220,14 @@ function New-ToolFaultShimScriptBlock {
             if ($null -ne $sp) {
                 $sp.End()
             } elseif ($shouldRun) {
-                & $toolPath @args
+                # Tools with onFailure setup resume with stderr teed, so a sign-in failure can be fixed and retried.
+                $toolDef = if ($tool.PSObject.Properties['ToolId'] -and $tool.ToolId -and $null -ne $script:ToolIdIndex -and $script:ToolIdIndex.ContainsKey($tool.ToolId)) { $script:ToolIdIndex[$tool.ToolId] } else { $null }
+                $captureSteps = @(Get-ToolFaultCaptureSteps -Tool $toolDef)
+                if ($captureSteps.Count -gt 0 -and $toolPath -notmatch '\.ps1$' -and (Test-ToolFaultResumeCaptureSafe -Invocation $MyInvocation)) {
+                    Invoke-ToolFaultCapturedResume -FilePath $toolPath -Arguments $args -Tool $toolDef -Steps $captureSteps -CommandLine ((@($MyInvocation.InvocationName) + @($args | ForEach-Object { if ("$_" -match '\s') { "'$_'" } else { "$_" } })) -join ' ')
+                } else {
+                    & $toolPath @args
+                }
             }
             if ($MyInvocation.PipelinePosition -eq $MyInvocation.PipelineLength -and $script:PipelineBatchCache.ContainsKey($lineKey)) {
                 $script:PipelineBatchCache.Remove($lineKey)

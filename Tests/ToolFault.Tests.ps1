@@ -88,10 +88,12 @@ AfterAll {
 }
 
 Describe 'Module surface' {
-    It 'exports exactly the commands in the spec' {
+    It 'exports exactly the commands in the spec and the setup proposal' {
         $expected = 'Enable-ToolFault', 'Disable-ToolFault', 'Invoke-ToolFault', 'Resolve-ToolFault', 'Get-ToolFaultRecipe',
             'Find-ToolFaultRecipe', 'Test-ToolFaultRecipe', 'Export-ToolFaultRecipe', 'Update-ToolFaultCatalog',
-            'Get-ToolFaultHistory', 'Get-ToolFaultConfig', 'Set-ToolFaultConfig', 'Register-ToolFaultResolver'
+            'Get-ToolFaultHistory', 'Get-ToolFaultConfig', 'Set-ToolFaultConfig', 'Register-ToolFaultResolver',
+            'Get-ToolFaultSetup', 'Invoke-ToolFaultSetup', 'Get-ToolFaultSetupProfile', 'Set-ToolFaultSetupProfile',
+            'Export-ToolFaultSetupProfile', 'Import-ToolFaultSetupProfile'
         (Get-Command -Module ToolFault).Name | Sort-Object | Should -Be ($expected | Sort-Object)
     }
     It 'does not hook CommandNotFoundAction on import' {
@@ -646,6 +648,361 @@ Describe 'Elevation' {
             InModuleScope ToolFault { $script:ConsoleAdapter = $null; $script:InstalledCommandOverride = $null; $script:ProcessRunnerOverride = $null }
             Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -ErrorAction SilentlyContinue
             InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+        }
+    }
+}
+
+Describe 'Post-install setup' {
+    BeforeAll {
+        # A fake world for setup commands: a git config store, a sign-in flag, and a call log.
+        $script:world = @{ Git = @{}; SignedIn = $false; Ready = 0; Calls = [System.Collections.Generic.List[string]]::new() }
+        $world = $script:world
+        $script:fakeSetup = {
+            param($cmd, $a, $interactive, $elevate, $detach)
+            $w = $world
+            $w.Calls.Add("$cmd $($a -join ' ')")
+            $ok = { param($o) [pscustomobject]@{ ExitCode = 0; StdOut = $o; StdErr = '' } }
+            $no = [pscustomobject]@{ ExitCode = 1; StdOut = ''; StdErr = '' }
+            switch ($cmd) {
+                'git' {
+                    if ($a[0] -eq 'config' -and $a.Count -eq 3) { if ($w.Git.ContainsKey($a[2])) { return (& $ok $w.Git[$a[2]]) } else { return $no } }
+                    if ($a[0] -eq 'config' -and $a.Count -eq 4) { $w.Git[$a[2]] = $a[3]; return (& $ok '') }
+                }
+                'tfauth' { if ($a[0] -eq 'status') { if ($w.SignedIn) { return (& $ok 'ok') } else { return $no } } ; if ($a[0] -eq 'login') { $w.SignedIn = $true; return (& $ok '') } }
+                'tfsvc' { if ($a[0] -eq 'ping') { $w.Ready++; if ($w.Ready -ge 3) { return (& $ok 'up') } else { return $no } } ; return (& $ok '') }
+            }
+            return $no
+        }.GetNewClosure()
+        $env:TOOLFAULT_PROFILE_PATH = Join-Path $env:TOOLFAULT_DATA_DIR 'profile.ps1'
+        InModuleScope ToolFault -Parameters @{ F = $fakeSetup } {
+            $script:SetupCommandOverride = $F
+            $script:OSDisplayNameOverride = { 'Ada Lovelace' }
+            $script:SessionInitOverride = { param($l) $true }
+        }
+        $script:authTool = [pscustomobject]@{
+            id = 'tfauth'; name = 'TF Auth'; commands = @('tfauth')
+            setup = @([pscustomobject]@{
+                id = 'tfauth.auth'; kind = 'auth'; when = 'onFailure'; interactive = $true; description = 'sign in to TF'
+                check = @([pscustomobject]@{ command = 'tfauth'; args = @('status') })
+                run = @([pscustomobject]@{ command = 'tfauth'; args = @('login') })
+                failurePatterns = @('run tfauth login'); retrySafe = $false
+            })
+        }
+    }
+    BeforeEach {
+        $world.Git.Clear(); $world.SignedIn = $false; $world.Ready = 0; $world.Calls.Clear()
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'setup-profile.json'), (Join-Path $env:TOOLFAULT_DATA_DIR 'setup-state.json'), $env:TOOLFAULT_PROFILE_PATH -ErrorAction SilentlyContinue
+    }
+    AfterEach { InModuleScope ToolFault { $script:ConsoleAdapter = $null } }
+    AfterAll {
+        InModuleScope ToolFault { $script:SetupCommandOverride = $null; $script:OSDisplayNameOverride = $null; $script:SessionInitOverride = $null; $script:ResumeCaptureOriginOverride = $null }
+        Remove-Item Env:TOOLFAULT_PROFILE_PATH -ErrorAction SilentlyContinue
+    }
+
+    Context 'Shipped declarations' {
+        It 'every declared step is well formed' {
+            $doc = Get-Content (Join-Path $RepoRoot 'ToolFault/Catalog/windows.setup.json') -Raw | ConvertFrom-Json
+            $ids = (Get-Content (Join-Path $RepoRoot 'ToolFault/Catalog/windows.json') -Raw | ConvertFrom-Json).tools.id
+            foreach ($p in $doc.setup.PSObject.Properties) {
+                $ids | Should -Contain $p.Name
+                foreach ($s in $p.Value) {
+                    $s.kind | Should -BeIn @('identity', 'auth', 'shellInit', 'service', 'firstRun', 'config') -Because $s.id
+                    $s.when | Should -BeIn @('install', 'beforeResume', 'onFailure') -Because $s.id
+                    if ($s.kind -eq 'shellInit') { $s.sessionInit | Should -Not -BeNullOrEmpty } else { @($s.run).Count | Should -BeGreaterThan 0 -Because $s.id }
+                    if ($s.when -eq 'onFailure') { @($s.failurePatterns).Count | Should -BeGreaterThan 0 -Because $s.id }
+                    foreach ($pat in @($s.failurePatterns)) { { [regex]::new($pat) } | Should -Not -Throw }
+                    if ($s.kind -eq 'auth') { $s.interactive | Should -BeTrue -Because "$($s.id): sign-in always happens in the tool's own flow" }
+                }
+            }
+        }
+        It 'merges into the catalog at load' {
+            (Get-ToolFaultRecipe -Command git).setup[0].id | Should -Be 'git.identity'
+            (Get-ToolFaultRecipe -Command gh).setup[0].failurePatterns | Should -Contain 'gh auth login'
+        }
+    }
+
+    Context 'Inputs and suggestions' {
+        It 'suggests the OS display name first when git has no name' {
+            InModuleScope ToolFault {
+                $t = $script:ToolIdIndex['git']
+                $in = Resolve-ToolFaultSetupInputs -Tool $t -Step $t.setup[0]
+                ($in | Where-Object Name -eq 'userName').Value | Should -Be 'Ada Lovelace'
+                ($in | Where-Object Name -eq 'userEmail').Value | Should -BeNullOrEmpty
+                ($in | Where-Object Name -eq 'userEmail').Public | Should -BeTrue
+            }
+        }
+        It 'keeps what git already has' {
+            $world.Git['user.name'] = 'Existing Name'
+            InModuleScope ToolFault {
+                $t = $script:ToolIdIndex['git']
+                (Resolve-ToolFaultSetupInputs -Tool $t -Step $t.setup[0] | Where-Object Name -eq 'userName').Value | Should -Be 'Existing Name'
+            }
+        }
+        It 'a saved answer wins, and is shared between git and jj' {
+            Set-ToolFaultSetupProfile -Value @{ 'identity.name' = 'Saved Name'; 'identity.email' = '1+me@users.noreply.github.com' } -Confirm:$false
+            InModuleScope ToolFault {
+                foreach ($id in 'git', 'jj') {
+                    $t = $script:ToolIdIndex[$id]
+                    $in = Resolve-ToolFaultSetupInputs -Tool $t -Step $t.setup[0]
+                    ($in | Where-Object Name -eq 'userName').Value | Should -Be 'Saved Name'
+                    ($in | Where-Object Name -eq 'userName').Saved | Should -BeTrue
+                }
+            }
+        }
+        It 'refuses to store anything that looks like a secret' {
+            { Set-ToolFaultSetupProfile -Value @{ 'gh.token' = 'x' } -Confirm:$false } | Should -Throw '*no secrets*'
+        }
+        It 'exports and imports the profile' {
+            Set-ToolFaultSetupProfile -Value @{ 'identity.name' = 'Roundtrip' } -Confirm:$false
+            $f = Join-Path $env:TOOLFAULT_DATA_DIR 'export.json'
+            Export-ToolFaultSetupProfile -Path $f -Confirm:$false
+            Set-ToolFaultSetupProfile -Remove 'identity.name' -Confirm:$false
+            Import-ToolFaultSetupProfile -Path $f -Confirm:$false
+            (Get-ToolFaultSetupProfile)['identity.name'] | Should -Be 'Roundtrip'
+        }
+    }
+
+    Context 'Running steps' {
+        It 'skips a step whose check already passes, changing nothing' {
+            $world.Git['user.name'] = 'A'; $world.Git['user.email'] = 'a@example.com'
+            InModuleScope ToolFault {
+                $t = $script:ToolIdIndex['git']
+                (Invoke-ToolFaultSetupStep -Tool $t -Step $t.setup[0]).Result | Should -Be 'alreadyDone'
+            }
+            $world.Calls | Where-Object { $_ -match 'config --global user\.\w+ \S' } | Should -BeNullOrEmpty
+        }
+        It 'sets identity, remembers the answers and records the state' {
+            Set-ToolFaultSetupProfile -Value @{ 'identity.email' = '9+ada@users.noreply.github.com' } -Confirm:$false
+            InModuleScope ToolFault {
+                $t = $script:ToolIdIndex['git']
+                (Invoke-ToolFaultSetupStep -Tool $t -Step $t.setup[0]).Result | Should -Be 'ok'
+            }
+            $world.Git['user.name'] | Should -Be 'Ada Lovelace'
+            $world.Git['user.email'] | Should -Be '9+ada@users.noreply.github.com'
+            (Get-ToolFaultSetupProfile)['identity.name'] | Should -Be 'Ada Lovelace'
+            (Get-ToolFaultSetup -Name git).Status | Should -Be 'done'
+        }
+        It 'asks for a missing answer, and leaves the step pending when it is left blank' {
+            $c = New-FakeConsole -Answers @('')
+            InModuleScope ToolFault -Parameters @{ C = $c } {
+                $script:ConsoleAdapter = $C
+                $t = $script:ToolIdIndex['git']
+                (Invoke-ToolFaultSetupStep -Tool $t -Step $t.setup[0]).Result | Should -Be 'pending'
+                $C.State.Prompts[0] | Should -Match 'Commit email'
+                ($C.State.Output -join "`n") | Should -Match 'visible to others'
+            }
+            $world.Git.ContainsKey('user.email') | Should -BeFalse
+        }
+        It 'never runs an interactive step without a person' {
+            $c = New-FakeConsole -Interactive $false
+            InModuleScope ToolFault -Parameters @{ C = $c; T = $authTool } {
+                $script:ConsoleAdapter = $C
+                (Invoke-ToolFaultSetupStep -Tool $T -Step $T.setup[0]).Result | Should -Be 'pending'
+            }
+            $world.SignedIn | Should -BeFalse
+        }
+        It 'waits for a service to become ready' {
+            $c = New-FakeConsole
+            $svc = [pscustomobject]@{ id = 'tfsvc'; name = 'Svc'; commands = @('tfsvc'); setup = @([pscustomobject]@{
+                id = 'tfsvc.engine'; kind = 'service'; when = 'onFailure'; description = 'start the engine'
+                run = @([pscustomobject]@{ command = 'tfsvc'; args = @('start'); detach = $true })
+                ready = [pscustomobject]@{ check = @([pscustomobject]@{ command = 'tfsvc'; args = @('ping') }); timeoutSec = 30 } }) }
+            InModuleScope ToolFault -Parameters @{ C = $c; T = $svc } {
+                $script:ConsoleAdapter = $C
+                (Invoke-ToolFaultSetupStep -Tool $T -Step $T.setup[0] -Force).Result | Should -Be 'ok'
+                ($C.State.Output -join "`n") | Should -Match 'waiting up to 30s'
+            }
+            $world.Ready | Should -Be 3
+        }
+        It 'turning setup off skips everything' {
+            Set-ToolFaultConfig -Setup Skip -Confirm:$false
+            try {
+                InModuleScope ToolFault {
+                    $t = $script:ToolIdIndex['git']
+                    @(New-ToolFaultSetupPlanItems -Tool $t -Config (Get-ToolFaultEffectiveConfig)).Count | Should -Be 0
+                    @(Get-ToolFaultCaptureSteps -Tool $script:ToolIdIndex['gh'] -Config (Get-ToolFaultEffectiveConfig)).Count | Should -Be 0
+                }
+            } finally { Set-ToolFaultConfig -Setup Prompt -Confirm:$false }
+        }
+    }
+
+    Context 'Shell init' {
+        It 'adds one managed block to the profile, idempotently, and Disable-ToolFault -Persist removes it' {
+            Set-Content -LiteralPath $env:TOOLFAULT_PROFILE_PATH -Value '# my own line'
+            InModuleScope ToolFault {
+                $t = $script:ToolIdIndex['starship']
+                (Invoke-ToolFaultSetupStep -Tool $t -Step $t.setup[0]).Result | Should -Be 'ok'
+                (Invoke-ToolFaultSetupStep -Tool $t -Step $t.setup[0]).Result | Should -Be 'alreadyDone'
+                $z = $script:ToolIdIndex['zoxide']
+                (Invoke-ToolFaultSetupStep -Tool $z -Step $z.setup[0]).Result | Should -Be 'ok'
+            }
+            $text = Get-Content $env:TOOLFAULT_PROFILE_PATH -Raw
+            ([regex]::Matches($text, 'ToolFault managed: do not edit')).Count | Should -Be 1
+            ([regex]::Matches($text, 'starship init')).Count | Should -Be 1
+            $text | Should -Match 'zoxide init'
+            $text | Should -Match '# my own line'
+            Disable-ToolFault -Persist -Confirm:$false
+            $after = Get-Content $env:TOOLFAULT_PROFILE_PATH -Raw
+            $after | Should -Match '# my own line'
+            $after | Should -Not -Match 'starship|ToolFault managed'
+        }
+    }
+
+    Context 'Consent prompt' {
+        BeforeAll {
+            $script:gitPlan = {
+                InModuleScope ToolFault {
+                    $script:InstalledCommandOverride = { param($c, $t) $null }
+                    try { New-ToolFaultPlan -Commands git -Scope AllUsers } finally { $script:InstalledCommandOverride = $null }
+                }
+            }
+        }
+        It 'shows setup inside the one plan, and sign-in as later' {
+            $plan = & $gitPlan
+            $item = $plan.Steps[-1].Setup | Where-Object Id -eq 'git.identity'
+            $item.When | Should -Be 'install'
+            $text = InModuleScope ToolFault -Parameters @{ P = $plan } { Format-ToolFaultPlanSummary -Plan $P }
+            $text | Should -Match 'then: set your commit identity'
+            $text | Should -Match 'Ada Lovelace'
+            $text | Should -Match 'visible to others'
+            $ghPlan = InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) $null }; try { New-ToolFaultPlan -Commands gh -Scope AllUsers } finally { $script:InstalledCommandOverride = $null } }
+            (InModuleScope ToolFault -Parameters @{ P = $ghPlan } { Format-ToolFaultPlanSummary -Plan $P }) | Should -Match 'later: sign in to GitHub'
+        }
+        It '[E] edits the answers and [K] skips setup' {
+            $plan = & $gitPlan
+            $c = New-FakeConsole -Answers @('e', 'Grace Hopper', 'grace@example.com', 'k', 'y')
+            InModuleScope ToolFault -Parameters @{ C = $c; P = $plan } {
+                $script:ConsoleAdapter = $C
+                $r = Invoke-ToolFaultStandardConsentPrompt -Plan $P
+                $r.Approved | Should -BeTrue
+                $r.SkipSetup | Should -BeTrue
+                $in = ($P.Steps[-1].Setup | Where-Object Id -eq 'git.identity').Inputs
+                ($in | Where-Object Name -eq 'userName').Value | Should -Be 'Grace Hopper'
+                $C.State.Prompts[0] | Should -Match '\[E\] Edit setup  \[K\] Skip setup'
+            }
+        }
+        It 'auto-consent needs saved answers for setup' {
+            $cfg = [pscustomobject]@{ AutoConsent = 'AllUsers'; AutoConsentDelaySeconds = 10; AutoConsentTrust = 'Catalog' }
+            $c = New-FakeConsole
+            $plan = & $gitPlan
+            InModuleScope ToolFault -Parameters @{ C = $c; P = $plan; Cfg = $cfg } {
+                $script:ConsoleAdapter = $C
+                Test-ToolFaultAutoConsentEligible -Plan $P -Config $Cfg | Should -BeFalse
+            }
+            Set-ToolFaultSetupProfile -Value @{ 'identity.name' = 'S'; 'identity.email' = 's@example.com' } -Confirm:$false
+            $plan = & $gitPlan
+            InModuleScope ToolFault -Parameters @{ C = $c; P = $plan; Cfg = $cfg } {
+                $script:ConsoleAdapter = $C
+                Test-ToolFaultAutoConsentEligible -Plan $P -Config $Cfg | Should -BeTrue
+            }
+        }
+    }
+
+    Context 'Resume with stderr capture' {
+        It 'only captures a command that is a whole statement: <Line>' -ForEach @(
+            @{ Line = 'tfauth repo list'; Offset = 1; Safe = $true }
+            @{ Line = 'cd x; tfauth go'; Offset = 7; Safe = $true }
+            @{ Line = 'foreach ($i in 1..2) { tfauth go }'; Offset = 24; Safe = $true }
+            @{ Line = '$x = tfauth go'; Offset = 6; Safe = $false }
+            @{ Line = 'tfauth go > out.txt'; Offset = 1; Safe = $false }
+            @{ Line = 'tfauth go 2>&1'; Offset = 1; Safe = $false }
+            @{ Line = 'if (tfauth go) { 1 }'; Offset = 5; Safe = $false }
+            @{ Line = '"$(tfauth go)"'; Offset = 4; Safe = $false }
+            @{ Line = '$r = foreach ($i in 1) { tfauth go }'; Offset = 26; Safe = $false }
+        ) {
+            InModuleScope ToolFault -Parameters @{ L = $Line; O = $Offset; S = $Safe } {
+                Test-ToolFaultStatementCaptureSafe -Line $L -OffsetInLine $O | Should -Be $S
+            }
+        }
+
+        It 'tees stderr, fixes a matching failure, retries after asking, and stores no stderr' {
+            $dir = Join-Path $env:TOOLFAULT_DATA_DIR 'tfauth-bin'
+            New-Item -ItemType Directory $dir -Force | Out-Null
+            $marker = Join-Path $dir 'signed-in'
+            $log = Join-Path $dir 'runs.log'
+            Remove-Item $marker, $log -ErrorAction SilentlyContinue
+            $cmdFile = Join-Path $dir 'tfauth.cmd'
+            Set-Content $cmdFile -Value @(
+                '@echo off'
+                "if exist `"$marker`" ( echo ok %*>>`"$log`" & exit /b 0 )"
+                "echo fail %*>>`"$log`""
+                'echo SECRET-ish detail; please run tfauth login 1>&2'
+                'exit /b 4'
+            )
+            # Signing in (the fake 'tfauth login') creates the marker the .cmd looks for.
+            InModuleScope ToolFault -Parameters @{ M = $marker } {
+                $script:prevSetup = $script:SetupCommandOverride
+                $script:SetupCommandOverride = [scriptblock]::Create(@"
+                    param(`$cmd, `$a, `$i, `$e, `$d)
+                    if (`$a[0] -eq 'status') { return [pscustomobject]@{ ExitCode = [int](-not (Test-Path '$M')); StdOut = ''; StdErr = '' } }
+                    if (`$a[0] -eq 'login') { Set-Content '$M' 'x'; return [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = '' } }
+"@)
+            }
+            $c = New-FakeConsole -Answers @('y', 'y')
+            try {
+                InModuleScope ToolFault -Parameters @{ C = $c; T = $authTool; F = $cmdFile } {
+                    $script:ConsoleAdapter = $C
+                    Invoke-ToolFaultCapturedResume -FilePath $F -Arguments @('repo', 'list') -Tool $T -Steps @($T.setup) -CommandLine 'tfauth repo list' 2>$null
+                    $global:LASTEXITCODE | Should -Be 0
+                    $C.State.Prompts[0] | Should -Match 'Do it now\?'
+                    $C.State.Prompts[1] | Should -Match "Retry 'tfauth repo list'"
+                }
+                (Get-Content $log | ForEach-Object Trim) | Should -Be @('fail repo list', 'ok repo list')
+                $audit = Get-Content (Join-Path $env:TOOLFAULT_DATA_DIR 'audit.jsonl') -Raw
+                $audit | Should -Match 'Setup:tfauth.auth'
+                $audit | Should -Not -Match 'SECRET-ish'
+            } finally {
+                InModuleScope ToolFault { $script:SetupCommandOverride = $script:prevSetup }
+            }
+        }
+
+        It 'leaves the failure alone and marks it pending when the user says later' {
+            $dir = Join-Path $env:TOOLFAULT_DATA_DIR 'tfauth-bin2'
+            New-Item -ItemType Directory $dir -Force | Out-Null
+            $cmdFile = Join-Path $dir 'tfauth.cmd'
+            Set-Content $cmdFile -Value @('@echo off', 'echo please run tfauth login 1>&2', 'exit /b 4')
+            $c = New-FakeConsole -Answers @('l')
+            InModuleScope ToolFault -Parameters @{ C = $c; T = $authTool; F = $cmdFile } {
+                $script:ConsoleAdapter = $C
+                Invoke-ToolFaultCapturedResume -FilePath $F -Tool $T -Steps @($T.setup) 2>$null
+                $global:LASTEXITCODE | Should -Be 4
+                (Get-ToolFaultSetupState)['tfauth']['tfauth.auth']['status'] | Should -Be 'pending'
+            }
+            $world.SignedIn | Should -BeFalse
+        }
+    }
+
+    Context 'Fault path' {
+        It 'runs install-time setup after verify and records it in the observation' {
+            $bin = Join-Path $env:TOOLFAULT_DATA_DIR 'bin-setup'
+            $ident = [ordered]@{ id = 'tfdemo.identity'; kind = 'identity'; when = 'install'; description = 'set the demo identity'
+                check = @(@{ command = 'git'; args = @('config', '--global', 'user.name'); expect = 'nonEmpty' })
+                inputs = @(@{ name = 'userName'; prompt = 'Name'; profileKey = 'identity.name'; suggest = @('os:displayName') })
+                run = @(@{ command = 'git'; args = @('config', '--global', 'user.name', '{userName}') }) }
+            Set-DemoLearnedCatalog -BinDir $bin
+            $learnedPath = Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json'
+            $doc = Get-Content $learnedPath -Raw | ConvertFrom-Json
+            $doc.tools[0] | Add-Member -NotePropertyName setup -NotePropertyValue @($ident)
+            $doc | ConvertTo-Json -Depth 15 | Set-Content $learnedPath
+            InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+            $fake = New-FakeRunner -BinDir $bin
+            $c = New-FakeConsole -Answers @('y')
+            InModuleScope ToolFault -Parameters @{ C = $c; R = $fake.Runner } {
+                $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R; $script:InstalledCommandOverride = { param($cm, $t) $null }
+            }
+            try {
+                $r = Invoke-ToolFault -Name tfdemo
+                $r.StepResults[0].Setup[0].Result | Should -Be 'ok'
+                $world.Git['user.name'] | Should -Be 'Ada Lovelace'
+                $obs = ((Get-Content $learnedPath -Raw | ConvertFrom-Json).tools | Where-Object id -eq 'tfdemo').observations[-1]
+                $obs.setup[0].id | Should -Be 'tfdemo.identity'
+                $obs.setup[0].result | Should -Be 'ok'
+                (Get-Content $learnedPath -Raw) | Should -Not -Match 'Ada Lovelace'
+            } finally {
+                InModuleScope ToolFault { $script:ProcessRunnerOverride = $null; $script:InstalledCommandOverride = $null }
+                Remove-Item $learnedPath -ErrorAction SilentlyContinue
+                InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+            }
         }
     }
 }

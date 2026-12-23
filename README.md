@@ -42,6 +42,19 @@ Importing the module does not change anything; only `Enable-ToolFault` hooks com
 Every verified install is recorded in your learned catalog (`%LOCALAPPDATA%\ToolFault\learned.json`),
 and every fault writes one line to an audit log you can read with `Get-ToolFaultHistory`.
 
+## Post-install setup
+
+Many tools need more than a binary: git needs a commit identity, gh needs a sign-in, starship needs a
+line in your profile, Docker needs its engine running. ToolFault handles these as setup steps declared
+in `Catalog/windows.setup.json`, each with a cheap check, so a machine that is already set up is asked
+nothing:
+
+- Identity and config questions join the one consent prompt, pre-filled (`[E] Edit setup`, `[K] Skip setup`).
+- Sign-in waits until a command fails for lack of it. ToolFault spots the error, runs the tool's own
+  sign-in in your terminal, and offers to retry the command. It never sees or stores a token.
+- Shell init goes into one ToolFault-managed block in your profile.
+- Answers are remembered in a setup profile (`Export-ToolFaultSetupProfile`), so a second machine asks nothing.
+
 ## Safety
 
 - Nothing installs without consent. Auto-consent (`Set-ToolFaultConfig -AutoConsent CurrentUser`) is a
@@ -65,6 +78,8 @@ and every fault writes one line to an audit log you can read with `Get-ToolFault
 | `Get-ToolFaultHistory` | Read the audit log |
 | `Get-ToolFaultConfig`, `Set-ToolFaultConfig` | Read and write configuration |
 | `Register-ToolFaultResolver` | Add a resolver, including the OpenAI, Anthropic and Ollama LLM adapters |
+| `Get-ToolFaultSetup`, `Invoke-ToolFaultSetup` | See and run post-install setup (identity, sign-in, shell init, services) |
+| `Get-`, `Set-`, `Export-`, `Import-ToolFaultSetupProfile` | Remembered non-secret setup answers, portable to a new machine |
 
 ## Repository layout
 

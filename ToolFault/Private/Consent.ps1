@@ -104,6 +104,29 @@ function Format-ToolFaultPlanSummary {
         if ($IncludeDetails) {
             $lines.Add("       cmd: $($step.DisplayCommand)")
         }
+
+        foreach ($item in @($step.Setup | Where-Object { $_ })) {
+            if ($item.When -eq 'onFailure') {
+                $lines.Add("     later: $($item.Description), when a command needs it")
+                continue
+            }
+            $flags = @()
+            if ($item.Interactive) { $flags += 'needs you at the terminal' }
+            if ($item.Machine) { $flags += 'needs elevation' }
+            $flagText = if ($flags) { " [$($flags -join '; ')]" } else { '' }
+            $lines.Add("     then: $($item.Description) (if not already done)$flagText")
+            foreach ($in in @($item.Inputs)) {
+                $shown = if ([string]::IsNullOrWhiteSpace($in.Value)) { '<you will be asked>' } else { $in.Value }
+                $note = if ($in.Public) { "$($in.Source); visible to others" } else { $in.Source }
+                $lines.Add(("           {0,-22} {1}   ({2})" -f $in.Prompt, $shown, $note))
+            }
+            if ($IncludeDetails) {
+                $vals = @{}
+                foreach ($in in @($item.Inputs)) { if ($in.Value) { $vals[$in.Name] = $in.Value } }
+                foreach ($r in @($item.Step.run | Where-Object { $_ })) { $lines.Add("           cmd: $(Format-ToolFaultSetupCommandLine -Spec $r -Values $vals)") }
+                if ($item.Kind -eq 'shellInit') { $lines.Add("           adds to $(Get-ToolFaultProfilePath): $($item.Step.sessionInit)") }
+            }
+        }
     }
 
     foreach ($w in @($Plan.Warnings)) {
@@ -201,6 +224,10 @@ function Test-ToolFaultAutoConsentEligible {
         if ($step.Trust -notin $allowedTrusts) {
             return $false
         }
+        # Setup that needs a person, or answers that are only suggestions, needs the standard prompt.
+        foreach ($item in @($step.Setup | Where-Object { $_ })) {
+            if (-not (Test-ToolFaultSetupItemTimerSafe -Item $item)) { return $false }
+        }
     }
 
     return $true
@@ -228,6 +255,9 @@ function Invoke-ToolFaultAutoConsentCountdown {
 
     & $adapter.WriteLine "ToolFault: $cmdList is not installed."
     & $adapter.WriteLine "  Installing $summary in ${delaySec}s."
+    foreach ($item in @($Plan.Steps | ForEach-Object { $_.Setup } | Where-Object { $_ -and $_.When -ne 'onFailure' })) {
+        & $adapter.WriteLine "  Then: $($item.Description) (if not already done)."
+    }
     & $adapter.WriteLine "  Press any key to review, Ctrl+C to cancel."
 
     $totalMs = $delaySec * 1000
@@ -293,13 +323,19 @@ function Invoke-ToolFaultStandardConsentPrompt {
     $adapter = Get-ToolFaultConsoleAdapter
     $primaryCmd = $Plan.RequestedCommands[0]
     $showDetails = $false
+    $skipSetup = $false
 
     while ($true) {
         $text = Format-ToolFaultPlanSummary -Plan $Plan -IncludeDetails:$showDetails
         & $adapter.WriteLine $text
         & $adapter.FlushInput
 
-        $answer = & $adapter.ReadLine "Proceed?  [Y] Yes  [N] No  [V] Never for $primaryCmd  [S] Change scope  [D] Details"
+        $setupItems = @($Plan.Steps | ForEach-Object { $_.Setup } | Where-Object { $_ -and $_.When -ne 'onFailure' })
+        $editable = @($setupItems | Where-Object { @($_.Inputs).Count -gt 0 })
+        $setupOptions = ''
+        if ($editable.Count -gt 0) { $setupOptions += '  [E] Edit setup' }
+        if ($setupItems.Count -gt 0 -and -not $skipSetup) { $setupOptions += '  [K] Skip setup' }
+        $answer = & $adapter.ReadLine "Proceed?  [Y] Yes  [N] No$setupOptions  [V] Never for $primaryCmd  [S] Change scope  [D] Details"
         if ($null -eq $answer) {
             return [pscustomobject]@{
                 Approved    = $false
@@ -318,6 +354,7 @@ function Invoke-ToolFaultStandardConsentPrompt {
                     ConsentMode = $InitialConsentMode
                     Action      = 'Proceed'
                     NewScope    = $null
+                    SkipSetup   = $skipSetup
                 }
             }
             '^(?i)n(o)?$' {
@@ -352,6 +389,19 @@ function Invoke-ToolFaultStandardConsentPrompt {
                 $showDetails = $true
                 continue
             }
+            '^(?i)e|edit$' {
+                foreach ($item in $editable) {
+                    & $adapter.WriteLine "$($item.Description):"
+                    $null = Read-ToolFaultSetupInputValues -Inputs @($item.Inputs) -AskAll
+                }
+                continue
+            }
+            '^(?i)k|skip$' {
+                $skipSetup = $true
+                foreach ($item in $setupItems) { $item | Add-Member -NotePropertyName 'Skipped' -NotePropertyValue $true -Force }
+                & $adapter.WriteLine 'Setup will be skipped; run Invoke-ToolFaultSetup later to do it.'
+                continue
+            }
             default {
                 & $adapter.WriteLine "Please enter Y (Yes), N (No), V (Never), S (Change scope), or D (Details)."
             }
@@ -377,6 +427,9 @@ function Request-ToolFaultConsent {
                 }
             }
             if ($allAllowed -and $Plan.CanProceed -and -not $Plan.IsAmbiguous) {
+                # With no person present, only setup that is timer-safe runs; the rest is left pending.
+                $unsafe = @($Plan.Steps | ForEach-Object { $_.Setup } | Where-Object { $_ -and -not (Test-ToolFaultSetupItemTimerSafe -Item $_) })
+                foreach ($item in $unsafe) { $item | Add-Member -NotePropertyName 'Skipped' -NotePropertyValue $true -Force }
                 return [pscustomobject]@{
                     Approved    = $true
                     Decision    = 'Approved'

@@ -1,0 +1,534 @@
+{
+  "schema": 1,
+  "os": "windows",
+  "generated": "2026-12-23",
+  "description": "Post-install setup declarations for the shipped Windows catalog, keyed by tool id. See spec/Post-install setup proposal.md.",
+  "status": "Commands and failure patterns are curated from each tool's documentation and are not yet install-tested.",
+  "setup": {
+    "git": [
+      {
+        "id": "git.identity",
+        "kind": "identity",
+        "when": "install",
+        "description": "set your commit identity",
+        "check": [
+          {
+            "command": "git",
+            "args": [
+              "config",
+              "--global",
+              "user.name"
+            ],
+            "expect": "nonEmpty"
+          },
+          {
+            "command": "git",
+            "args": [
+              "config",
+              "--global",
+              "user.email"
+            ],
+            "expect": "nonEmpty"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "userName",
+            "prompt": "Commit author name",
+            "profileKey": "identity.name",
+            "suggest": [
+              "git:user.name",
+              "os:displayName"
+            ]
+          },
+          {
+            "name": "userEmail",
+            "prompt": "Commit email",
+            "profileKey": "identity.email",
+            "public": true,
+            "suggest": [
+              "git:user.email",
+              "tool:gh:noreplyEmail"
+            ]
+          }
+        ],
+        "run": [
+          {
+            "command": "git",
+            "args": [
+              "config",
+              "--global",
+              "user.name",
+              "{userName}"
+            ]
+          },
+          {
+            "command": "git",
+            "args": [
+              "config",
+              "--global",
+              "user.email",
+              "{userEmail}"
+            ]
+          }
+        ]
+      }
+    ],
+    "jj": [
+      {
+        "id": "jj.identity",
+        "kind": "identity",
+        "when": "install",
+        "description": "set your commit identity",
+        "check": [
+          {
+            "command": "jj",
+            "args": [
+              "config",
+              "get",
+              "user.name"
+            ],
+            "expect": "nonEmpty"
+          },
+          {
+            "command": "jj",
+            "args": [
+              "config",
+              "get",
+              "user.email"
+            ],
+            "expect": "nonEmpty"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "userName",
+            "prompt": "Commit author name",
+            "profileKey": "identity.name",
+            "suggest": [
+              "git:user.name",
+              "os:displayName"
+            ]
+          },
+          {
+            "name": "userEmail",
+            "prompt": "Commit email",
+            "profileKey": "identity.email",
+            "public": true,
+            "suggest": [
+              "git:user.email",
+              "tool:gh:noreplyEmail"
+            ]
+          }
+        ],
+        "run": [
+          {
+            "command": "jj",
+            "args": [
+              "config",
+              "set",
+              "--user",
+              "user.name",
+              "{userName}"
+            ]
+          },
+          {
+            "command": "jj",
+            "args": [
+              "config",
+              "set",
+              "--user",
+              "user.email",
+              "{userEmail}"
+            ]
+          }
+        ]
+      }
+    ],
+    "gh": [
+      {
+        "id": "gh.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to GitHub",
+        "check": [
+          {
+            "command": "gh",
+            "args": [
+              "auth",
+              "status"
+            ],
+            "expect": "exit0"
+          }
+        ],
+        "run": [
+          {
+            "command": "gh",
+            "args": [
+              "auth",
+              "login",
+              "--web",
+              "--git-protocol",
+              "https"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "You are not logged into any GitHub hosts",
+          "gh auth login",
+          "HTTP 401: Bad credentials"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "glab": [
+      {
+        "id": "glab.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to GitLab",
+        "check": [
+          {
+            "command": "glab",
+            "args": [
+              "auth",
+              "status"
+            ],
+            "expect": "exit0"
+          }
+        ],
+        "run": [
+          {
+            "command": "glab",
+            "args": [
+              "auth",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "glab auth login",
+          "401 Unauthorized"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "azure-cli": [
+      {
+        "id": "az.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to Azure",
+        "check": [
+          {
+            "command": "az",
+            "args": [
+              "account",
+              "show",
+              "--output",
+              "none"
+            ],
+            "expect": "exit0"
+          }
+        ],
+        "run": [
+          {
+            "command": "az",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Please run 'az login'",
+          "az login",
+          "AADSTS700082"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "azd": [
+      {
+        "id": "azd.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to the Azure Developer CLI",
+        "check": [
+          {
+            "command": "azd",
+            "args": [
+              "auth",
+              "login",
+              "--check-status"
+            ],
+            "expect": "exit0"
+          }
+        ],
+        "run": [
+          {
+            "command": "azd",
+            "args": [
+              "auth",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "azd auth login",
+          "not logged in"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "gcloud": [
+      {
+        "id": "gcloud.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to Google Cloud",
+        "check": [
+          {
+            "command": "gcloud",
+            "args": [
+              "auth",
+              "list",
+              "--filter=status:ACTIVE",
+              "--format=value(account)"
+            ],
+            "expect": "nonEmpty"
+          }
+        ],
+        "run": [
+          {
+            "command": "gcloud",
+            "args": [
+              "auth",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "gcloud auth login",
+          "You do not currently have an active account selected"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "aws-cli": [
+      {
+        "id": "aws.sso",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "renew your AWS SSO session",
+        "check": [
+          {
+            "command": "aws",
+            "args": [
+              "sts",
+              "get-caller-identity"
+            ],
+            "expect": "exit0"
+          }
+        ],
+        "run": [
+          {
+            "command": "aws",
+            "args": [
+              "sso",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "aws sso login",
+          "The SSO session associated with this profile has expired",
+          "Token has expired"
+        ],
+        "retrySafe": false
+      },
+      {
+        "id": "aws.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "set up AWS credentials",
+        "check": [
+          {
+            "command": "aws",
+            "args": [
+              "sts",
+              "get-caller-identity"
+            ],
+            "expect": "exit0"
+          }
+        ],
+        "run": [
+          {
+            "command": "aws",
+            "args": [
+              "configure"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Unable to locate credentials",
+          "aws configure"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "fnm": [
+      {
+        "id": "fnm.shellInit",
+        "kind": "shellInit",
+        "when": "beforeResume",
+        "description": "load fnm in every new shell",
+        "sessionInit": "fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression"
+      }
+    ],
+    "starship": [
+      {
+        "id": "starship.shellInit",
+        "kind": "shellInit",
+        "when": "beforeResume",
+        "description": "use the Starship prompt in every new shell",
+        "sessionInit": "Invoke-Expression (&starship init powershell)"
+      }
+    ],
+    "zoxide": [
+      {
+        "id": "zoxide.shellInit",
+        "kind": "shellInit",
+        "when": "beforeResume",
+        "description": "load zoxide in every new shell",
+        "sessionInit": "Invoke-Expression (& { (zoxide init powershell | Out-String) })"
+      }
+    ],
+    "oh-my-posh": [
+      {
+        "id": "oh-my-posh.shellInit",
+        "kind": "shellInit",
+        "when": "beforeResume",
+        "description": "use the Oh My Posh prompt in every new shell",
+        "sessionInit": "oh-my-posh init pwsh | Invoke-Expression"
+      }
+    ],
+    "mise": [
+      {
+        "id": "mise.shellInit",
+        "kind": "shellInit",
+        "when": "beforeResume",
+        "description": "load mise in every new shell",
+        "sessionInit": "(&mise activate pwsh) | Out-String | Invoke-Expression"
+      }
+    ],
+    "docker-desktop": [
+      {
+        "id": "docker.engine",
+        "kind": "service",
+        "when": "onFailure",
+        "description": "start the Docker engine",
+        "run": [
+          {
+            "command": "%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe",
+            "args": [],
+            "detach": true
+          }
+        ],
+        "ready": {
+          "check": [
+            {
+              "command": "docker",
+              "args": [
+                "info"
+              ],
+              "expect": "exit0"
+            }
+          ],
+          "timeoutSec": 120
+        },
+        "failurePatterns": [
+          "error during connect",
+          "Is the docker daemon running",
+          "dockerDesktopLinuxEngine",
+          "docker_engine: The system cannot find the file specified"
+        ],
+        "retrySafe": true
+      }
+    ],
+    "docker-cli": [
+      {
+        "id": "docker.engine",
+        "kind": "service",
+        "when": "onFailure",
+        "description": "start the Docker engine",
+        "run": [
+          {
+            "command": "%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe",
+            "args": [],
+            "detach": true
+          }
+        ],
+        "ready": {
+          "check": [
+            {
+              "command": "docker",
+              "args": [
+                "info"
+              ],
+              "expect": "exit0"
+            }
+          ],
+          "timeoutSec": 120
+        },
+        "failurePatterns": [
+          "error during connect",
+          "Is the docker daemon running",
+          "dockerDesktopLinuxEngine",
+          "docker_engine: The system cannot find the file specified"
+        ],
+        "retrySafe": true
+      }
+    ],
+    "ollama": [
+      {
+        "id": "ollama.server",
+        "kind": "service",
+        "when": "onFailure",
+        "description": "start the Ollama server",
+        "run": [
+          {
+            "command": "ollama",
+            "args": [
+              "serve"
+            ],
+            "detach": true
+          }
+        ],
+        "ready": {
+          "check": [
+            {
+              "command": "ollama",
+              "args": [
+                "list"
+              ],
+              "expect": "exit0"
+            }
+          ],
+          "timeoutSec": 30
+        },
+        "failurePatterns": [
+          "could not connect to ollama",
+          "ollama server not responding"
+        ],
+        "retrySafe": true
+      }
+    ]
+  }
+}

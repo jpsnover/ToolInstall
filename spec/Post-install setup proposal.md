@@ -1,6 +1,6 @@
 # Proposal: post-install setup
 
-Status: proposal for review · extends *ToolFault design spec*, sections "Fault lifecycle", "PATH and session refresh", "Auto-consent" and "Security and trust model".
+Status: implemented (see "Implementation notes" at the end) · extends *ToolFault design spec*, sections "Fault lifecycle", "PATH and session refresh", "Auto-consent" and "Security and trust model".
 
 ## The problem
 
@@ -136,7 +136,7 @@ Invoke-Expression (&starship init powershell)
 ## Setup profile
 
 ```powershell
-Set-ToolFaultSetupProfile -Value @{ 'git.userName' = 'Jeffrey Snover'; 'git.userEmail' = '12345+jpsnover@users.noreply.github.com'; 'az.defaultLocation' = 'westus2' }
+Set-ToolFaultSetupProfile -Value @{ 'identity.name' = 'Jeffrey Snover'; 'identity.email' = '12345+jpsnover@users.noreply.github.com' }
 Export-ToolFaultSetupProfile -Path .\setup.json    # carry to a new machine; holds no secrets
 Get-ToolFaultSetup                                 # done, pending and skipped steps per tool
 Invoke-ToolFaultSetup -Name gh                     # run a tool's pending steps now
@@ -188,7 +188,7 @@ Machine-scope steps (turning on Windows features, starting a machine service, an
 
 | Setting | Default | Controls |
 | --- | --- | --- |
-| `Setup` | `Prompt` | `Prompt`, `Skip` (never run setup), or `Profile` (apply saved answers without asking; interactive steps still ask) |
+| `Setup` | `Prompt` | `Prompt` or `Skip` (never run setup) |
 
 ## Milestone fit
 
@@ -204,3 +204,26 @@ Machine-scope steps (turning on Windows features, starting a machine service, an
 ## Open questions
 
 - Does the 64 KB stderr buffer cover the tools that print long progress output to stderr before their error, such as `docker pull` and `az` with `--debug`?
+
+## Implementation notes
+
+Built as proposed, with these specifics and differences:
+
+- **Where declarations live.** Shipped setup steps are in `ToolFault/Catalog/windows.setup.json`, keyed by tool id and merged into the catalog at load. The seed catalog data file is unchanged. A learned-catalog entry may carry its own `setup` array. The seed covers 16 tools with 17 steps:
+  - identity: git, jj
+  - sign-in: gh, glab, az, azd, gcloud, aws
+  - shell init: fnm, starship, zoxide, oh-my-posh, mise
+  - services: Docker engine, Ollama server
+- **Shared answers.** An input can name a `profileKey`. git and jj both use `identity.name` and `identity.email`, so one answer serves both.
+- **Suggestion order for identity.** The current tool config value comes first (`git:user.name`), so an existing setting is kept. Then the OS display name (decision above). For email, the GitHub noreply address follows the current git value.
+- **`check` may be a list.** Every check must pass. git identity checks both name and email.
+- **`Setup = Profile` dropped.** Saved answers are already applied without asking, and shown in the consent prompt either way, so the mode would have behaved like `Prompt`. The setting takes `Prompt` or `Skip`.
+- **Capture scope.** The shim captures stderr only when the command is a whole statement typed at the prompt (`CommandOrigin` Runspace). It is not used when the output is assigned, piped, redirected, used in a condition, or inside `$( )`. In those cases the shim resumes exactly as before. stdout and stdin stay on the terminal, so output is not part of the PowerShell pipeline on this path.
+- **Shell init in the current session is best effort.** It runs in ToolFault's module scope. Environment variables and anything the init defines with `global:` take effect at once, which covers zoxide, Starship and Oh My Posh. Plain definitions wait for the next session, which loads the profile block. Doing better needs reflection that Constrained Language Mode forbids.
+
+Not built yet:
+
+- The feedback-provider hint for failures on later runs, after the tool is on PATH.
+- Telling a standard user up front that an administrator is needed (token elevation type).
+- ConPTY capture.
+- Seed steps for the remaining sign-in tools (kubectl, terraform, pulumi, vault, the AI CLIs, and others) and for rustup first-run.

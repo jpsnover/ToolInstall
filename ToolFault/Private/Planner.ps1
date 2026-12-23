@@ -265,6 +265,7 @@ function New-ToolFaultPlanStep {
         Resume              = $resume
         Env                 = $envObj
         SessionInit         = $sessInit
+        Setup               = @(New-ToolFaultSetupPlanItems -Tool $tool)
         Tool                = $tool
         Recipe              = $recipe
     }

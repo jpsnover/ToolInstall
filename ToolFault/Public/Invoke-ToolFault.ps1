@@ -285,7 +285,12 @@ function Invoke-ToolFault {
                 & $throwNotFound $Name
             }
 
+            # Post-install setup for this step: install-time and before-resume steps whose check says they are needed.
+            $skipSetup = ($null -ne $consent -and $consent.PSObject.Properties['SkipSetup'] -and $consent.SkipSetup)
+            $setupResults = @(Invoke-ToolFaultPlanSetup -PlanStep $step -Skip:$skipSetup -Config $cfg)
+
             $obs = Add-ToolFaultObservation `
+                -Setup $setupResults `
                 -Tool $step.Tool `
                 -Recipe $step.Recipe `
                 -Result 'ok' `
@@ -310,6 +315,7 @@ function Invoke-ToolFault {
                 ToolVersion = $verifyRes.ToolVersion
                 Resume      = $step.Resume
                 Observation = $obs
+                Setup       = $setupResults
             }
             $stepResults.Add($stepResultObj)
 

@@ -44,5 +44,26 @@ foreach ($t in ($data.tools | Sort-Object id)) {
     }
 }
 
+# Post-install setup declarations, from Catalog/<os>.setup.json beside the catalog
+$setupPath = Join-Path (Split-Path -Parent $CatalogPath) (([System.IO.Path]::GetFileNameWithoutExtension($CatalogPath)) + '.setup.json')
+if (Test-Path -LiteralPath $setupPath) {
+    $setupDoc = Get-Content -LiteralPath $setupPath -Raw -Encoding utf8 | ConvertFrom-Json
+    $names = @{}
+    foreach ($t in $data.tools) { $names[$t.id] = $t.name }
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('## Post-install setup')
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('Steps ToolFault runs after install when their check says they are needed. `install` steps join the consent prompt; `beforeResume` steps run before the first resume; `onFailure` steps run when the tool fails with a matching error.')
+    $null = $sb.AppendLine()
+    $null = $sb.AppendLine('| Tool | Step | Kind | When | Does |')
+    $null = $sb.AppendLine('| --- | --- | --- | --- | --- |')
+    foreach ($prop in ($setupDoc.setup.PSObject.Properties | Sort-Object Name)) {
+        foreach ($st in @($prop.Value)) {
+            $tn = if ($names.ContainsKey($prop.Name)) { $names[$prop.Name] } else { $prop.Name }
+            $null = $sb.AppendLine("| $tn | ``$($st.id)`` | $($st.kind) | $($st.when) | $($st.description) |")
+        }
+    }
+}
+
 Set-Content -LiteralPath $OutputPath -Value $sb.ToString() -Encoding utf8
 Write-Host "Generated $OutputPath ($($data.tools.Count) tools)."

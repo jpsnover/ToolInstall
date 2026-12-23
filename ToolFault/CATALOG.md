@@ -215,3 +215,27 @@ ToolFault seed catalog: 200 command-line tools for AI developers and IT pros on 
 | Zig (`zig`) | `zig` | runtime | winget | `zig.zig` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | zoxide (`zoxide`) | `zoxide` | cli | winget | `ajeetdsouza.zoxide` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 
+## Post-install setup
+
+Steps ToolFault runs after install when their check says they are needed. `install` steps join the consent prompt; `beforeResume` steps run before the first resume; `onFailure` steps run when the tool fails with a matching error.
+
+| Tool | Step | Kind | When | Does |
+| --- | --- | --- | --- | --- |
+| AWS CLI | `aws.sso` | auth | onFailure | renew your AWS SSO session |
+| AWS CLI | `aws.auth` | auth | onFailure | set up AWS credentials |
+| Azure Developer CLI | `azd.auth` | auth | onFailure | sign in to the Azure Developer CLI |
+| Azure CLI | `az.auth` | auth | onFailure | sign in to Azure |
+| Docker CLI | `docker.engine` | service | onFailure | start the Docker engine |
+| Docker Desktop | `docker.engine` | service | onFailure | start the Docker engine |
+| Fast Node Manager | `fnm.shellInit` | shellInit | beforeResume | load fnm in every new shell |
+| Google Cloud SDK | `gcloud.auth` | auth | onFailure | sign in to Google Cloud |
+| GitHub CLI | `gh.auth` | auth | onFailure | sign in to GitHub |
+| Git | `git.identity` | identity | install | set your commit identity |
+| GitLab CLI | `glab.auth` | auth | onFailure | sign in to GitLab |
+| Jujutsu | `jj.identity` | identity | install | set your commit identity |
+| mise | `mise.shellInit` | shellInit | beforeResume | load mise in every new shell |
+| Oh My Posh | `oh-my-posh.shellInit` | shellInit | beforeResume | use the Oh My Posh prompt in every new shell |
+| Ollama | `ollama.server` | service | onFailure | start the Ollama server |
+| Starship | `starship.shellInit` | shellInit | beforeResume | use the Starship prompt in every new shell |
+| zoxide | `zoxide.shellInit` | shellInit | beforeResume | load zoxide in every new shell |
+
