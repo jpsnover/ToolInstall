@@ -22,6 +22,7 @@ $script:ExistingCmdCacheTime = $null
 $script:TraceLog = [System.Collections.Generic.List[psobject]]::new()
 $script:ConsoleAdapter = $null
 $script:ProcessRunnerOverride = $null
+$script:ElevatedStartOverride = $null
 $script:InstalledCommandOverride = $null
 
 # Load private implementation files in deterministic order

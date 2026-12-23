@@ -189,6 +189,8 @@ function Invoke-ToolFault {
                 }
 
                 if ($installRes.ExitCode -eq 0) { break }
+                if ($installRes.PSObject.Properties['Cancelled'] -and $installRes.Cancelled) { break }
+                if ($installRes.PSObject.Properties['Refused'] -and $installRes.Refused) { break }
 
                 # Check for undeclared missing dependency in stderr; retry once if resolved
                 if (-not $retried -and $Depth -lt $cfg.MaxDepth) {
@@ -211,6 +213,22 @@ function Invoke-ToolFault {
 
             $afterSnap = Get-ToolFaultRegistryPathSnapshot
             $regDiffDirs = Get-ToolFaultRegistryPathDiff -Before $beforeSnap -After $afterSnap
+
+            if ($installRes.PSObject.Properties['Cancelled'] -and $installRes.Cancelled) {
+                # Declining UAC is the user's answer, not evidence against the recipe: record no failed observation.
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Cancelled' -CommandsRun $commandsRun.ToArray() -Result 'Cancelled' -ErrorMessage "Elevation declined for '$($step.ToolName)'." -DurationMs ([int]$sw.ElapsedMilliseconds)
+                Write-Warning "ToolFault: elevation was declined, so '$($step.ToolName)' was not installed."
+                & $throwNotFound $Name
+            }
+
+            if ($installRes.PSObject.Properties['Refused'] -and $installRes.Refused) {
+                # Refusing to elevate a user-writable binary says nothing about the recipe either.
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Blocked' -ErrorMessage $installRes.StdErr -DurationMs ([int]$sw.ElapsedMilliseconds)
+                Write-Warning "ToolFault: $($installRes.StdErr)"
+                & $throwNotFound $Name
+            }
 
             if ($installRes.ExitCode -ne 0) {
                 $errMsg = "Install of '$($step.ToolName)' ($($step.Mechanism) $($step.Package)) failed with exit code $($installRes.ExitCode). $($installRes.StdErr)".Trim()

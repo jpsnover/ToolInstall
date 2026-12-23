@@ -562,3 +562,90 @@ Describe 'Export-ToolFaultRecipe' {
         Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json')
     }
 }
+
+BeforeDiscovery {
+    # -Skip conditions are evaluated at discovery, before any BeforeAll runs.
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $hostPath = [Environment]::ProcessPath
+    $hostProtected = @($env:windir, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ -and $hostPath.StartsWith($_.TrimEnd('') + '', [StringComparison]::OrdinalIgnoreCase) }
+    $hostProtected = [bool]$hostProtected
+    $hasWingetPackage = [bool](Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction Ignore)
+}
+
+Describe 'Elevation' {
+    AfterEach { InModuleScope ToolFault { $script:ElevatedStartOverride = $null } }
+
+    It 'treats system folders as protected and user folders as not' {
+        InModuleScope ToolFault {
+            Test-ToolFaultProtectedPath -Path (Join-Path $env:windir 'System32\cmd.exe') | Should -BeTrue
+            Test-ToolFaultProtectedPath -Path (Join-Path $env:ProgramFiles 'Git\cmd\git.exe') | Should -BeTrue
+            Test-ToolFaultProtectedPath -Path (Join-Path $env:LOCALAPPDATA 'Programs\x\x.exe') | Should -BeFalse
+            Test-ToolFaultProtectedPath -Path (Join-Path $env:TEMP 'x.exe') | Should -BeFalse
+            Test-ToolFaultProtectedPath -Path ($env:ProgramFiles + 'Evil\x.exe') | Should -BeFalse   # prefix, not a subfolder
+        }
+    }
+
+    It 'resolves the winget app alias to the binary inside its package' -Skip:(-not $hasWingetPackage) {
+        InModuleScope ToolFault {
+            $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
+            $real = Resolve-ToolFaultElevationTarget -FilePath $alias
+            $real | Should -BeLike '*\WindowsApps\Microsoft.DesktopAppInstaller_*\winget.exe'
+            Test-ToolFaultProtectedPath -Path $real | Should -BeTrue
+        }
+    }
+
+    It 'refuses to elevate a binary in a user-writable folder and starts nothing' -Skip:$isAdmin {
+        InModuleScope ToolFault {
+            $script:started = 0
+            $script:ElevatedStartOverride = { param($f, $a, $h) $script:started++ }
+            $r = Invoke-ToolFaultProcess -FilePath (Join-Path $env:TEMP 'planted.exe') -Arguments @('install') -Elevate -ElevationMethod RunAs
+            $r.Refused | Should -BeTrue
+            $r.StdErr | Should -Match 'will not run'
+            $script:started | Should -Be 0
+        }
+    }
+
+    It 'reports a declined UAC prompt as cancelled, not as a failure' -Skip:$isAdmin {
+        InModuleScope ToolFault {
+            $script:ElevatedStartOverride = { param($f, $a, $h) throw [System.ComponentModel.Win32Exception]::new(1223) }
+            $r = Invoke-ToolFaultProcess -FilePath (Join-Path $env:windir 'System32\cmd.exe') -Arguments @('/c', 'exit 0') -Elevate -ElevationMethod RunAs
+            $r.Cancelled | Should -BeTrue
+            $r.ExitCode | Should -Be 1223
+        }
+    }
+
+    It 'returns exit code, stdout and stderr from the elevated child over the pipe' -Skip:(-not $hostProtected) {
+        InModuleScope ToolFault {
+            # Same child and pipe as production, started without the UAC verb.
+            $script:ElevatedStartOverride = { param($f, $a, $h) Start-Process -FilePath $f -ArgumentList $a -WindowStyle Hidden -PassThru }
+            $cmd = Join-Path $env:windir 'System32\cmd.exe'
+            $r = Invoke-ToolFaultElevatedCaptured -FilePath $cmd -Arguments @('/c', 'echo to-out & echo to-err 1>&2 & exit 7')
+            $r.ExitCode | Should -Be 7
+            $r.StdOut | Should -Match 'to-out'
+            $r.StdErr | Should -Match 'to-err'
+            $r.Elevated | Should -BeTrue
+        }
+    }
+
+    It 'a declined UAC prompt during a fault records no failed observation' {
+        $bin = Join-Path $env:TOOLFAULT_DATA_DIR 'bin-uac'
+        Set-DemoLearnedCatalog -BinDir $bin
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c } {
+            $script:ConsoleAdapter = $C
+            $script:InstalledCommandOverride = { param($cm, $t) $null }
+            $script:ProcessRunnerOverride = { param($f, $a, $e, $m) [pscustomobject]@{ ExitCode = 1223; StdOut = ''; StdErr = 'declined'; Elevated = $false; Cancelled = $true } }
+        }
+        try {
+            { Invoke-ToolFault -Name tfdemo -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+            (@(Get-ToolFaultHistory) | Select-Object -Last 1).result | Should -Be 'Cancelled'
+            $learned = Get-Content (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -Raw | ConvertFrom-Json
+            @(($learned.tools | Where-Object id -eq 'tfdemo').observations | Where-Object { $_ }).Count | Should -Be 0
+            (Resolve-ToolFault -Name tfdemo).CanProceed | Should -BeTrue
+        } finally {
+            InModuleScope ToolFault { $script:ConsoleAdapter = $null; $script:InstalledCommandOverride = $null; $script:ProcessRunnerOverride = $null }
+            Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -ErrorAction SilentlyContinue
+            InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+        }
+    }
+}

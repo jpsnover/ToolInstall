@@ -17,21 +17,183 @@ function Resolve-ToolFaultMechanismExecutable {
 }
 
 function Test-ToolFaultWindowsSudoEnabled {
+    # True only when Windows sudo is enabled in inline mode, the one mode whose output returns to the caller.
+    # HKLM\...\Sudo\Enabled: 1 = new window, 2 = input disabled, 3 = inline.
     if (-not $IsWindows) { return $false }
-    $prevBypass = $script:BypassHandler
-    $script:BypassHandler = $true
     try {
-        $sudoCmd = Get-Command -Name 'sudo.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -eq $sudoCmd) { return $false }
-        $out = (& $sudoCmd.Source config 2>&1) -join "`n"
-        if ($LASTEXITCODE -eq 0 -and $out -notmatch '(?i)disabled') {
+        $mode = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo' -Name Enabled -ErrorAction Stop).Enabled
+        return ([int]$mode -eq 3)
+    } catch {
+        return $false
+    }
+}
+
+function Test-ToolFaultProtectedPath {
+    # True when the file sits in a folder only administrators can modify, so running it elevated
+    # cannot be hijacked by a non-elevated process replacing the file.
+    param([Parameter(Mandatory)][string]$Path)
+
+    if (-not $IsWindows) { return $true }
+    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { return $false }
+
+    $roots = @($env:windir, $env:ProgramFiles, ${env:ProgramFiles(x86)}, ${env:ProgramW6432}) |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+    foreach ($root in $roots) {
+        $prefix = $root.TrimEnd('\') + '\'
+        if ($full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
             return $true
         }
-    } catch { }
-    finally {
-        $script:BypassHandler = $prevBypass
     }
     return $false
+}
+
+function Resolve-ToolFaultElevationTarget {
+    # App execution aliases (for example winget.exe) live in %LOCALAPPDATA%\Microsoft\WindowsApps, which the
+    # user can write to. Resolve them to the real binary inside the package before running elevated.
+    param([Parameter(Mandatory)][string]$FilePath)
+
+    if (-not $IsWindows) { return $FilePath }
+    $full = [System.IO.Path]::GetFullPath($FilePath)
+    $aliasDir = (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps').TrimEnd('\') + '\'
+    if (-not $full.StartsWith($aliasDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $full
+    }
+
+    $packageByAlias = @{ 'winget.exe' = 'Microsoft.DesktopAppInstaller' }
+    $leaf = [System.IO.Path]::GetFileName($full).ToLowerInvariant()
+    if ($packageByAlias.ContainsKey($leaf)) {
+        try {
+            $pkg = Get-AppxPackage -Name $packageByAlias[$leaf] -ErrorAction Stop | Sort-Object Version -Descending | Select-Object -First 1
+            if ($null -ne $pkg) {
+                $real = Join-Path $pkg.InstallLocation $leaf
+                if (Test-Path -LiteralPath $real -PathType Leaf) { return $real }
+            }
+        } catch {
+            Add-ToolFaultTrace "Could not resolve app alias '$full': $($_.Exception.Message)"
+        }
+    }
+    return $full
+}
+
+function New-ToolFaultElevatedChildCommand {
+    # Builds the -EncodedCommand for the elevated child. The child runs exactly one executable with exactly the
+    # given arguments, then sends exit code and output back over a named pipe. Nothing is read from disk.
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [Parameter(Mandatory)][string]$PipeName
+    )
+
+    $spec = @{ FilePath = $FilePath; Arguments = @($Arguments); Pipe = $PipeName } | ConvertTo-Json -Compress
+    $specB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($spec))
+
+    $child = @'
+$ErrorActionPreference = 'Stop'
+$spec = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__SPEC__')) | ConvertFrom-Json
+$code = -1; $out = ''; $err = ''
+try {
+    $psi = [Diagnostics.ProcessStartInfo]::new([string]$spec.FilePath)
+    foreach ($a in @($spec.Arguments | Where-Object { $null -ne $_ })) { $psi.ArgumentList.Add([string]$a) }
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $out = $p.StandardOutput.ReadToEnd()
+    $p.WaitForExit()
+    $err = $errTask.Result
+    $code = $p.ExitCode
+} catch {
+    $err = $_.Exception.Message
+}
+$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', [string]$spec.Pipe, [IO.Pipes.PipeDirection]::Out)
+try {
+    $pipe.Connect(10000)
+    $w = [IO.StreamWriter]::new($pipe)
+    $w.Write((@{ ExitCode = $code; StdOut = $out; StdErr = $err } | ConvertTo-Json -Compress))
+    $w.Flush()
+} catch { } finally { $pipe.Dispose() }
+exit $code
+'@
+    $child = $child.Replace('__SPEC__', $specB64)
+    return [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($child))
+}
+
+function Start-ToolFaultElevatedProcess {
+    # Starts a process through UAC. Process.Start with the runas verb reports a declined prompt as
+    # Win32 error 1223 regardless of display language, unlike Start-Process.
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [switch]$Hidden
+    )
+    if ($null -ne $script:ElevatedStartOverride) {
+        return (& $script:ElevatedStartOverride $FilePath $ArgumentList ([bool]$Hidden))
+    }
+    $psi = [System.Diagnostics.ProcessStartInfo]::new($FilePath)
+    foreach ($a in $ArgumentList) { $psi.ArgumentList.Add($a) }
+    $psi.UseShellExecute = $true
+    $psi.Verb = 'runas'
+    if ($Hidden) { $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden }
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
+function Test-ToolFaultUacCancel {
+    param([System.Exception]$Exception)
+    for ($e = $Exception; $null -ne $e; $e = $e.InnerException) {
+        if ($e -is [System.ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 1223) { return $true }
+    }
+    return $false
+}
+
+function Invoke-ToolFaultElevatedCaptured {
+    # Runs one command elevated through UAC and captures its exit code and output via a named pipe.
+    # Returns $null when this PowerShell cannot be used as the elevated host (it is not in a protected folder).
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+
+    $hostExe = [Environment]::ProcessPath
+    if ([string]::IsNullOrWhiteSpace($hostExe) -or -not (Test-ToolFaultProtectedPath -Path $hostExe)) {
+        Add-ToolFaultTrace "Elevated output capture skipped: PowerShell host '$hostExe' is not in a protected folder."
+        return $null
+    }
+
+    $pipeName = 'toolfault-' + [Guid]::NewGuid().ToString('N')
+    $server = [System.IO.Pipes.NamedPipeServerStream]::new(
+        $pipeName, [System.IO.Pipes.PipeDirection]::In, 1,
+        [System.IO.Pipes.PipeTransmissionMode]::Byte,
+        ([System.IO.Pipes.PipeOptions]::Asynchronous -bor [System.IO.Pipes.PipeOptions]::CurrentUserOnly))
+    try {
+        $encoded = New-ToolFaultElevatedChildCommand -FilePath $FilePath -Arguments $Arguments -PipeName $pipeName
+        $proc = Start-ToolFaultElevatedProcess -FilePath $hostExe -ArgumentList @('-NoProfile', '-NonInteractive', '-NoLogo', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded) -Hidden
+
+        $connect = $server.WaitForConnectionAsync()
+        while (-not $connect.IsCompleted -and -not $proc.HasExited) {
+            $null = $connect.Wait(200)
+        }
+        # The child connects just before it exits; give a finished child a moment to reach the pipe.
+        if (-not $connect.IsCompleted) { $null = $connect.Wait(2000) }
+
+        $payload = $null
+        if ($connect.IsCompleted -and -not $connect.IsFaulted) {
+            $reader = [System.IO.StreamReader]::new($server)
+            $text = $reader.ReadToEnd()
+            if (-not [string]::IsNullOrWhiteSpace($text)) {
+                try { $payload = $text | ConvertFrom-Json -ErrorAction Stop } catch { $payload = $null }
+            }
+        }
+        $proc.WaitForExit()
+
+        if ($null -ne $payload) {
+            return [pscustomobject]@{ ExitCode = [int]$payload.ExitCode; StdOut = [string]$payload.StdOut; StdErr = [string]$payload.StdErr; Elevated = $true; Cancelled = $false }
+        }
+        return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = ''; StdErr = 'Elevated step returned no output.'; Elevated = $true; Cancelled = $false }
+    } finally {
+        $server.Dispose()
+    }
 }
 
 function Get-ToolFaultElevationRequirement {
@@ -290,39 +452,47 @@ function Invoke-ToolFaultProcess {
     $actuallyElevated = [bool]$Elevate -and (-not $plat.IsElevated)
 
     if ($actuallyElevated) {
-        if ($ElevationMethod -eq 'sudo') {
-            $sudoExe = Resolve-ToolFaultMechanismExecutable 'sudo'
-            $sudoArgs = @($FilePath) + @($Arguments)
-            $psi = [System.Diagnostics.ProcessStartInfo]::new()
-            $psi.FileName = $sudoExe
-            foreach ($a in $sudoArgs) { $psi.ArgumentList.Add($a) }
-            $psi.UseShellExecute = $false
-            $psi.RedirectStandardOutput = $true
-            $psi.RedirectStandardError = $true
-            $proc = [System.Diagnostics.Process]::Start($psi)
-            $stdout = $proc.StandardOutput.ReadToEnd()
-            $stderr = $proc.StandardError.ReadToEnd()
+        $target = Resolve-ToolFaultElevationTarget -FilePath $FilePath
+        if (-not (Test-ToolFaultProtectedPath -Path $target)) {
+            return [pscustomobject]@{
+                ExitCode  = -1
+                StdOut    = ''
+                StdErr    = "ToolFault will not run '$target' elevated: it is in a folder a non-administrator can modify."
+                Elevated  = $false
+                Cancelled = $false
+                Refused   = $true
+            }
+        }
+
+        try {
+            if ($ElevationMethod -eq 'sudo') {
+                $sudoExe = Resolve-ToolFaultMechanismExecutable 'sudo'
+                $psi = [System.Diagnostics.ProcessStartInfo]::new()
+                $psi.FileName = $sudoExe
+                foreach ($a in (@($target) + @($Arguments))) { $psi.ArgumentList.Add($a) }
+                $psi.UseShellExecute = $false
+                $psi.RedirectStandardOutput = $true
+                $psi.RedirectStandardError = $true
+                $proc = [System.Diagnostics.Process]::Start($psi)
+                $errTask = $proc.StandardError.ReadToEndAsync()
+                $stdout = $proc.StandardOutput.ReadToEnd()
+                $proc.WaitForExit()
+                return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = $stdout; StdErr = $errTask.Result; Elevated = $true; Cancelled = $false }
+            }
+
+            # Windows UAC: run only the exact package manager command, with output captured over a pipe.
+            $captured = Invoke-ToolFaultElevatedCaptured -FilePath $target -Arguments $Arguments
+            if ($null -ne $captured) { return $captured }
+
+            # Fallback when this PowerShell cannot host the elevated child: run the command itself, exit code only.
+            $proc = Start-ToolFaultElevatedProcess -FilePath $target -ArgumentList $Arguments
             $proc.WaitForExit()
-            return [pscustomobject]@{
-                ExitCode = $proc.ExitCode
-                StdOut   = $stdout
-                StdErr   = $stderr
-                Elevated = $true
+            return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = ''; StdErr = ''; Elevated = $true; Cancelled = $false }
+        } catch {
+            if (Test-ToolFaultUacCancel -Exception $_.Exception) {
+                return [pscustomobject]@{ ExitCode = 1223; StdOut = ''; StdErr = 'The elevation prompt was declined.'; Elevated = $false; Cancelled = $true }
             }
-        } else {
-            # Windows UAC via Start-Process -Verb RunAs (runs only the exact package manager command)
-            $quotedArgs = @(
-                foreach ($a in $Arguments) {
-                    if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
-                }
-            ) -join ' '
-            $proc = Start-Process -FilePath $FilePath -ArgumentList $quotedArgs -Verb RunAs -Wait -PassThru
-            return [pscustomobject]@{
-                ExitCode = $proc.ExitCode
-                StdOut   = ''
-                StdErr   = ''
-                Elevated = $true
-            }
+            return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = "Elevated step could not start: $($_.Exception.Message)"; Elevated = $false; Cancelled = $false }
         }
     }
 
