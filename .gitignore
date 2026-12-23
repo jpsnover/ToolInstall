@@ -1,0 +1,8 @@
+# Agent and workspace state: never publish
+.psfreehand/
+.interweave/
+.claude/
+
+# Build and test output
+*.nupkg
+TestResults/

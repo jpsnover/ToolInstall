@@ -1,0 +1,48 @@
+<#
+.SYNOPSIS
+    Generates ToolFault/CATALOG.md from ToolFault/Catalog/windows.json.
+#>
+[CmdletBinding()]
+param(
+    [string]$CatalogPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolFault\Catalog\windows.json'),
+    [string]$OutputPath  = (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolFault\CATALOG.md')
+)
+
+$data = Get-Content -LiteralPath $CatalogPath -Raw -Encoding utf8 | ConvertFrom-Json
+$sb = [System.Text.StringBuilder]::new()
+
+$null = $sb.AppendLine('# ToolFault Shipped Catalog (Windows)')
+$null = $sb.AppendLine()
+$null = $sb.AppendLine("Generated from ``Catalog/windows.json`` (schema $($data.schema), date $($data.generated)).")
+$null = $sb.AppendLine()
+$null = $sb.AppendLine("$($data.description)")
+$null = $sb.AppendLine()
+$null = $sb.AppendLine("## Summary")
+$null = $sb.AppendLine()
+$null = $sb.AppendLine("- **Tools**: $($data.tools.Count)")
+$uniqueCmds = ($data.tools | ForEach-Object { $_.commands } | Select-Object -Unique).Count
+$null = $sb.AppendLine("- **Unique commands**: $uniqueCmds")
+$arm64Count = ($data.tools | Where-Object { $_.recipes | Where-Object { $_.arch -contains 'arm64' } }).Count
+$null = $sb.AppendLine("- **Native ARM64 packages**: $arm64Count")
+$null = $sb.AppendLine()
+$null = $sb.AppendLine('## Tools')
+$null = $sb.AppendLine()
+$null = $sb.AppendLine('| Tool | Commands | Category | Mechanism | Package | Architectures | Scopes | Path Hints |')
+$null = $sb.AppendLine('| --- | --- | --- | --- | --- | --- | --- | --- |')
+
+foreach ($t in ($data.tools | Sort-Object id)) {
+    $cmds = (@($t.commands) | ForEach-Object { "``$_``" }) -join ', '
+    foreach ($r in @($t.recipes)) {
+        $archs = (@($r.arch) -join ', ')
+        $scopes = if (@($r.scopes).Count -gt 0) { (@($r.scopes) -join ', ') } else { '*installer decides*' }
+        $hints = if ($r.path -and $r.path.hints -and @($r.path.hints).Count -gt 0) {
+            (@($r.path.hints) | ForEach-Object { "``$_``" }) -join '<br>'
+        } else {
+            '*discovered*'
+        }
+        $null = $sb.AppendLine("| $($t.name) (``$($t.id)``) | $cmds | $($t.category) | $($r.mechanism) | ``$($r.package)`` | $archs | $scopes | $hints |")
+    }
+}
+
+Set-Content -LiteralPath $OutputPath -Value $sb.ToString() -Encoding utf8
+Write-Host "Generated $OutputPath ($($data.tools.Count) tools)."

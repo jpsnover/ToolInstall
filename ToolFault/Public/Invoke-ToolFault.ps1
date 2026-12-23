@@ -1,0 +1,347 @@
+function Invoke-ToolFault {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory, Position = 0)][string]$Name,
+        [ValidateSet('CurrentUser', 'AllUsers')][string]$Scope,
+        [string[]]$AdditionalCommands = @(),
+        [int]$Depth = 0
+    )
+
+    Initialize-ToolFaultHandlerState
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $normName = Normalize-ToolFaultCommandName -Name $Name
+    $normPeers = @($AdditionalCommands | ForEach-Object { Normalize-ToolFaultCommandName -Name $_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and -not $_.Equals($normName, [System.StringComparison]::OrdinalIgnoreCase) })
+    $allCmds = @($normName) + $normPeers
+
+    $throwNotFound = {
+        param([string]$Term)
+        throw [System.Management.Automation.CommandNotFoundException]::new(
+            "The term '$Term' is not recognized as a name of a cmdlet, function, script file, or executable program."
+        )
+    }
+
+    # Loop protection: reject immediately if command is already in flight on this runspace
+    foreach ($inFlight in $script:InFlightStack) {
+        if ($inFlight.Equals($normName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $sw.Stop()
+            Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage 'Fault loop detected: command already in flight.' -DurationMs ([int]$sw.ElapsedMilliseconds)
+            & $throwNotFound $Name
+        }
+    }
+
+    $cfg = Get-ToolFaultEffectiveConfig -Refresh
+    $plat = Get-ToolFaultPlatformInfo
+
+    if ($Depth -gt $cfg.MaxDepth) {
+        $sw.Stop()
+        Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage "Exceeded MaxDepth ($($cfg.MaxDepth))." -DurationMs ([int]$sw.ElapsedMilliseconds)
+        & $throwNotFound $Name
+    }
+
+    # Warn if another module overwrote CommandNotFoundAction
+    $null = Test-ToolFaultHandlerContention
+
+    # Check NeverFault / policy DenyCommands
+    if ($null -ne $script:CachedNeverFaultSet -and $script:CachedNeverFaultSet.Contains($normName)) {
+        $sw.Stop()
+        Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage 'Command is in NeverFault or enterprise DenyCommands.' -DurationMs ([int]$sw.ElapsedMilliseconds)
+        & $throwNotFound $Name
+    }
+
+    $script:InFlightStack.Push($normName)
+    $commandsRun = [System.Collections.Generic.List[object]]::new()
+    $plan = $null
+    $consentMode = 'None'
+
+    try {
+        # Determine initial scope: explicit -Scope > AutoConsent scope (if enabled) > Config.Scope
+        $requestedScope = if ($PSBoundParameters.ContainsKey('Scope')) {
+            $Scope
+        } elseif ($cfg.AutoConsent -in @('CurrentUser', 'AllUsers')) {
+            $cfg.AutoConsent
+        } else {
+            $cfg.Scope
+        }
+
+        $preferredMap = @{}
+        $searchPromptCb = { param($c) Confirm-ToolFaultUnknownSearch -CommandName $c }
+        $scopeExplicitlySwitched = $false
+
+        while ($true) {
+            $plan = New-ToolFaultPlan -Commands $allCmds -Scope $requestedScope -PreferredToolByCommand $preferredMap -Platform $plat -Config $cfg -ConfirmNetworkSearch $searchPromptCb
+
+            # Typo handling: never install or call LLM for typos
+            if ($null -ne $plan.TypoSuggestion) {
+                $adapter = Get-ToolFaultConsoleAdapter
+                & $adapter.WriteLine "ToolFault: '$($plan.TypoSuggestion.Input)' is not installed. Did you mean '$($plan.TypoSuggestion.Suggestion)'?"
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'Typo' -Result 'Blocked' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
+                & $throwNotFound $Name
+            }
+
+            # Scope fallback: never widen silently; explicitly offer the alternate scope
+            if ($null -ne $plan.ScopeFallback) {
+                if (-not (Test-ToolFaultInteractive)) {
+                    $sw.Stop()
+                    Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'NonInteractive' -Result 'Blocked' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
+                    & $throwNotFound $Name
+                }
+                if (Confirm-ToolFaultScopeFallback -ScopeFallback $plan.ScopeFallback) {
+                    $requestedScope = $plan.ScopeFallback.AlternateScope
+                    $scopeExplicitlySwitched = $true
+                    continue
+                } else {
+                    $sw.Stop()
+                    Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode 'Explicit' -Decision 'Declined' -Result 'Declined' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
+                    & $throwNotFound $Name
+                }
+            }
+
+            if (-not $plan.CanProceed) {
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'NotFound' -Result 'Failed' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
+                & $throwNotFound $Name
+            }
+
+            # Ambiguity chooser: remember user choice in learned catalog
+            if ($plan.IsAmbiguous) {
+                if (-not (Test-ToolFaultInteractive)) {
+                    $sw.Stop()
+                    Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'NonInteractive' -Result 'Blocked' -ErrorMessage 'Ambiguous command cannot be resolved non-interactively.' -DurationMs ([int]$sw.ElapsedMilliseconds)
+                    & $throwNotFound $Name
+                }
+                $picked = Select-ToolFaultAmbiguousProviders -Plan $plan
+                if ($null -eq $picked -or $picked.Count -eq 0) {
+                    $sw.Stop()
+                    Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode 'Explicit' -Decision 'Declined' -Result 'Declined' -DurationMs ([int]$sw.ElapsedMilliseconds)
+                    & $throwNotFound $Name
+                }
+                foreach ($k in $picked.Keys) {
+                    $preferredMap[$k] = $picked[$k]
+                    Set-ToolFaultLearnedPreference -Command $k -ToolId $picked[$k]
+                }
+                continue
+            }
+
+            # -WhatIf dry run
+            if (-not $PSCmdlet.ShouldProcess(($plan.Steps | ForEach-Object { "$($_.Mechanism):$($_.Package)" }) -join ', ', "Install ToolFault plan for '$normName'")) {
+                return [pscustomobject]@{
+                    PSTypeName = 'ToolFault.FaultResult'
+                    Command    = $normName
+                    Path       = $null
+                    WhatIf     = $true
+                    Plan       = $plan
+                    Resume     = $false
+                }
+            }
+
+            # Consent step (if scope was switched away from AutoConsent scope, AutoConsent won't fire because EffectiveScope != AutoConsent)
+            $consent = Request-ToolFaultConsent -Plan $plan -Config $cfg
+            $consentMode = $consent.ConsentMode
+
+            if ($consent.Action -eq 'ChangeScope') {
+                $requestedScope = $consent.NewScope
+                $scopeExplicitlySwitched = $true
+                continue
+            }
+
+            if ($consent.Action -eq 'Never') {
+                $null = Set-ToolFaultConfig -AddNeverFault @($normName) -Confirm:$false
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Never' -Result 'Declined' -DurationMs ([int]$sw.ElapsedMilliseconds)
+                & $throwNotFound $Name
+            }
+
+            if (-not $consent.Approved) {
+                $resStatus = switch ($consent.Decision) {
+                    'Cancelled'      { 'Cancelled' }
+                    'NonInteractive' { 'Blocked' }
+                    default          { 'Declined' }
+                }
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision $consent.Decision -Result $resStatus -DurationMs ([int]$sw.ElapsedMilliseconds)
+                & $throwNotFound $Name
+            }
+
+            break
+        }
+
+        # Step 6 & 7: Install in dependency order, refresh PATH, verify architecture & command, record observation
+        $stepResults = [System.Collections.Generic.List[psobject]]::new()
+        $batchTools = @{}
+
+        foreach ($step in @($plan.Steps)) {
+            $beforeSnap = Get-ToolFaultRegistryPathSnapshot
+            $installRes = $null
+            $retried = $false
+
+            while ($true) {
+                if ($step.Mechanism -eq 'preinstalled') {
+                    $installRes = [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = ''; Elevated = $false }
+                } elseif ($step.Mechanism -eq 'url') {
+                    $installRes = Invoke-ToolFaultUrlInstall -Recipe $step.Recipe -ResolverSource $step.ResolverSource
+                    $commandsRun.Add([ordered]@{ command = 'url'; args = @($step.Package); exitCode = $installRes.ExitCode; elevated = $installRes.Elevated })
+                } else {
+                    # Explicitly resolve mechanism executable before running (may have been installed in an earlier step!)
+                    $cmdSpec = Get-ToolFaultInstallCommandSpec -Recipe $step.Recipe -Scope $step.Scope -Arch $step.Arch -Platform $plat
+                    $installRes = Invoke-ToolFaultProcess -FilePath $cmdSpec.FilePath -Arguments $cmdSpec.Arguments -Elevate:($cmdSpec.NeedsElevatedCaller) -ElevationMethod $cmdSpec.ElevationMethod
+                    $commandsRun.Add([ordered]@{ command = $cmdSpec.FilePath; args = @($cmdSpec.Arguments); exitCode = $installRes.ExitCode; elevated = $installRes.Elevated })
+                }
+
+                if ($installRes.ExitCode -eq 0) { break }
+
+                # Check for undeclared missing dependency in stderr; retry once if resolved
+                if (-not $retried -and $Depth -lt $cfg.MaxDepth) {
+                    $missingDep = Find-ToolFaultMissingDependencyFromStderr -StdErr $installRes.StdErr -StdOut $installRes.StdOut
+                    if ($missingDep -and -not $missingDep.Equals($normName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $retried = $true
+                        try {
+                            $depRes = Invoke-ToolFault -Name $missingDep -Scope $step.Scope -Depth ($Depth + 1)
+                            if ($null -ne $depRes -and $depRes.ToolId) {
+                                Add-ToolFaultLearnedDependency -Tool $step.Tool -Recipe $step.Recipe -DependencyToolId $depRes.ToolId
+                            }
+                            continue
+                        } catch {
+                            # Nested dependency failed or declined; fall through to step failure
+                        }
+                    }
+                }
+                break
+            }
+
+            $afterSnap = Get-ToolFaultRegistryPathSnapshot
+            $regDiffDirs = Get-ToolFaultRegistryPathDiff -Before $beforeSnap -After $afterSnap
+
+            if ($installRes.ExitCode -ne 0) {
+                $errMsg = "Install of '$($step.ToolName)' ($($step.Mechanism) $($step.Package)) failed with exit code $($installRes.ExitCode). $($installRes.StdErr)".Trim()
+                $null = Add-ToolFaultObservation -Tool $step.Tool -Recipe $step.Recipe -Result 'failed' -Scope $step.Scope -ErrorMessage $errMsg
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Failed' -ErrorMessage $errMsg -DurationMs ([int]$sw.ElapsedMilliseconds)
+                Write-Warning "ToolFault: $errMsg"
+                & $throwNotFound $Name
+            }
+
+            # Locate the binary & refresh session PATH
+            $located = Find-ToolFaultBinary -CommandName $step.Command -Recipe $step.Recipe -Scope $step.Scope -RegistryDiffDirs $regDiffDirs
+            $addedSessionDirs = @()
+            $persistMode = if ($step.Recipe.path -and $step.Recipe.path.persist) { [string]$step.Recipe.path.persist } else { 'installer' }
+
+            if ($null -ne $located) {
+                $addedSessionDirs = Add-ToolFaultSessionPath -Directories $located.Directories
+                $null = Add-ToolFaultPersistentPath -Directories $located.Directories -PersistMode $persistMode
+            } elseif ($regDiffDirs.Count -gt 0) {
+                $addedSessionDirs = Add-ToolFaultSessionPath -Directories $regDiffDirs
+                $located = Find-ToolFaultBinary -CommandName $step.Command -Recipe $step.Recipe -Scope $step.Scope -RegistryDiffDirs $regDiffDirs
+            }
+
+            $envRes = Apply-ToolFaultRecipeEnvironment -Recipe $step.Recipe
+            $binPath = if ($null -ne $located) { $located.Path } else { $null }
+
+            # Verify binary architecture + recipe verify command
+            $verifyRes = if ($binPath) {
+                Invoke-ToolFaultVerifyCommand -Tool $step.Tool -BinaryPath $binPath -PlannedArch $step.Arch -Platform $plat
+            } else {
+                [pscustomobject]@{ Passed = $false; BinArch = $null; Runtime = $null; ToolVersion = $null; Error = "Installed package '$($step.Package)' but could not locate binary '$($step.Command)'." }
+            }
+
+            if (-not $verifyRes.Passed) {
+                $null = Add-ToolFaultObservation -Tool $step.Tool -Recipe $step.Recipe -Result 'failed' -Scope $step.Scope -BinArch $verifyRes.BinArch -Location $binPath -PathAdded $addedSessionDirs -Runtime $verifyRes.Runtime -ErrorMessage $verifyRes.Error
+                Write-Warning "ToolFault: Verification failed for '$($step.ToolName)': $($verifyRes.Error)"
+
+                # Offer to uninstall via the same package manager if interactive
+                if ((Test-ToolFaultInteractive) -and $step.Mechanism -ne 'preinstalled' -and $step.Mechanism -ne 'url') {
+                    $adapter = Get-ToolFaultConsoleAdapter
+                    & $adapter.FlushInput
+                    $unAns = & $adapter.ReadLine "Verification failed for $($step.ToolName). Uninstall $($step.Package) via $($step.Mechanism)? [Y] Yes  [N] No"
+                    if ($unAns -and $unAns.Trim() -match '^(?i)y(es)?$') {
+                        $unSpec = Get-ToolFaultUninstallCommandSpec -Recipe $step.Recipe -Scope $step.Scope -Platform $plat
+                        if ($unSpec.FilePath) {
+                            $unRes = Invoke-ToolFaultProcess -FilePath $unSpec.FilePath -Arguments $unSpec.Arguments -Elevate:($unSpec.NeedsElevatedCaller) -ElevationMethod $unSpec.ElevationMethod
+                            $commandsRun.Add([ordered]@{ command = $unSpec.FilePath; args = @($unSpec.Arguments); exitCode = $unRes.ExitCode; elevated = $unRes.Elevated })
+                        }
+                    }
+                }
+
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Failed' -ErrorMessage $verifyRes.Error -DurationMs ([int]$sw.ElapsedMilliseconds)
+                & $throwNotFound $Name
+            }
+
+            $obs = Add-ToolFaultObservation `
+                -Tool $step.Tool `
+                -Recipe $step.Recipe `
+                -Result 'ok' `
+                -Scope $step.Scope `
+                -BinArch $verifyRes.BinArch `
+                -ToolVersion $verifyRes.ToolVersion `
+                -Location $binPath `
+                -PathAdded $addedSessionDirs `
+                -Runtime $verifyRes.Runtime `
+                -EnvApplied $envRes.Env `
+                -SessionInitApplied $envRes.SessionInit
+
+            $stepResultObj = [pscustomobject]@{
+                Command     = $step.Command
+                ToolId      = $step.ToolId
+                ToolName    = $step.ToolName
+                Mechanism   = $step.Mechanism
+                Package     = $step.Package
+                Scope       = $step.Scope
+                Path        = $binPath
+                BinArch     = $verifyRes.BinArch
+                ToolVersion = $verifyRes.ToolVersion
+                Resume      = $step.Resume
+                Observation = $obs
+            }
+            $stepResults.Add($stepResultObj)
+
+            foreach ($c in @($step.Commands)) {
+                $cPath = if ($c.Equals($step.Command, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $binPath
+                } else {
+                    $otherLoc = Find-ToolFaultBinary -CommandName $c -Recipe $step.Recipe -Scope $step.Scope -RegistryDiffDirs $regDiffDirs
+                    if ($otherLoc) { $otherLoc.Path } else { $binPath }
+                }
+                $batchTools[$c] = [pscustomobject]@{
+                    Command     = $c
+                    ToolId      = $step.ToolId
+                    ToolName    = $step.ToolName
+                    Mechanism   = $step.Mechanism
+                    Package     = $step.Package
+                    Scope       = $step.Scope
+                    Path        = $cPath
+                    BinArch     = $verifyRes.BinArch
+                    ToolVersion = $verifyRes.ToolVersion
+                    Resume      = $step.Resume
+                    Observation = $obs
+                }
+            }
+        }
+
+        $primary = if ($batchTools.ContainsKey($normName)) { $batchTools[$normName] } else { $stepResults[$stepResults.Count - 1] }
+        $sw.Stop()
+        Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Ok' -DurationMs ([int]$sw.ElapsedMilliseconds)
+
+        return [pscustomobject]@{
+            PSTypeName  = 'ToolFault.FaultResult'
+            Command     = $normName
+            Path        = $primary.Path
+            ToolId      = $primary.ToolId
+            ToolName    = $primary.ToolName
+            Mechanism   = $primary.Mechanism
+            Package     = $primary.Package
+            Scope       = $primary.Scope
+            BinArch     = $primary.BinArch
+            ToolVersion = $primary.ToolVersion
+            Resume      = $primary.Resume
+            Plan        = $plan
+            Observation = $primary.Observation
+            StepResults = $stepResults.ToArray()
+            BatchTools  = $batchTools
+        }
+    } finally {
+        if ($script:InFlightStack.Count -gt 0) {
+            $null = $script:InFlightStack.Pop()
+        }
+    }
+}

@@ -1,0 +1,84 @@
+{
+  "description": "ToolFault bootstrap catalog for Linux.",
+  "osTarget": "Linux",
+  "schema": 1,
+  "tools": [
+    {
+      "observations": [],
+      "id": "apt",
+      "verify": {
+        "type": "run",
+        "args": [
+          "--version"
+        ],
+        "command": "apt-get"
+      },
+      "commands": [
+        "apt",
+        "apt-get"
+      ],
+      "category": "package-manager",
+      "commandsSource": "curated",
+      "recipes": [
+        {
+          "provenance": {
+            "source": "curated",
+            "checked": "2026-12-23"
+          },
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "package": "apt",
+          "requires": [],
+          "mechanism": "preinstalled",
+          "scopes": [
+            "AllUsers"
+          ],
+          "minOS": null,
+          "source": "debian"
+        }
+      ],
+      "name": "APT"
+    },
+    {
+      "observations": [],
+      "id": "dnf",
+      "verify": {
+        "type": "run",
+        "args": [
+          "--version"
+        ],
+        "command": "dnf"
+      },
+      "commands": [
+        "dnf"
+      ],
+      "category": "package-manager",
+      "commandsSource": "curated",
+      "recipes": [
+        {
+          "provenance": {
+            "source": "curated",
+            "checked": "2026-12-23"
+          },
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "package": "dnf",
+          "requires": [],
+          "mechanism": "preinstalled",
+          "scopes": [
+            "AllUsers"
+          ],
+          "minOS": null,
+          "source": "fedora"
+        }
+      ],
+      "name": "DNF"
+    }
+  ],
+  "os": "linux",
+  "generated": "2026-12-23"
+}
