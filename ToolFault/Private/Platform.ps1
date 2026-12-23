@@ -63,6 +63,53 @@ function ConvertFrom-ToolFaultWindowsMachineType {
     }
 }
 
+function Get-ToolFaultElevationType {
+    # Elevated: running elevated. Limited: an administrator with a filtered UAC token; elevating is one click.
+    # Standard: a standard user; elevating needs an administrator's credentials. Unknown: could not tell.
+    if ($null -ne $script:ElevationTypeOverride) { return [string]$script:ElevationTypeOverride }
+    if (-not $IsWindows) {
+        if (Test-ToolFaultElevated) { return 'Elevated' }
+        return 'Unknown'
+    }
+    if (Test-ToolFaultElevated) { return 'Elevated' }
+
+    if (-not ('ToolFault.TokenInfo' -as [type])) {
+        $code = @(
+            'using System;'
+            'using System.Runtime.InteropServices;'
+            'namespace ToolFault {'
+            '  public static class TokenInfo {'
+            '    [DllImport("advapi32.dll", SetLastError = true)]'
+            '    static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);'
+            '    [DllImport("advapi32.dll", SetLastError = true)]'
+            '    static extern bool GetTokenInformation(IntPtr tokenHandle, int infoClass, out int info, int infoLength, out int returnLength);'
+            '    [DllImport("kernel32.dll")]'
+            '    static extern IntPtr GetCurrentProcess();'
+            '    [DllImport("kernel32.dll")]'
+            '    static extern bool CloseHandle(IntPtr handle);'
+            '    // 1 = default (no split token), 2 = full (elevated), 3 = limited (filtered admin), 0 = unknown'
+            '    public static int GetElevationType() {'
+            '      IntPtr token;'
+            '      if (!OpenProcessToken(GetCurrentProcess(), 0x0008, out token)) return 0;'
+            '      try { int value, len; return GetTokenInformation(token, 18, out value, 4, out len) ? value : 0; }'
+            '      finally { CloseHandle(token); }'
+            '    }'
+            '  }'
+            '}'
+        ) -join "`n"
+        try { Add-Type -TypeDefinition $code -ErrorAction Stop } catch {
+            Add-ToolFaultTrace "TokenInfo Add-Type failed: $($_.Exception.Message)"
+            return 'Unknown'
+        }
+    }
+    switch ([ToolFault.TokenInfo]::GetElevationType()) {
+        2 { return 'Elevated' }
+        3 { return 'Limited' }
+        1 { return 'Standard' }   # not elevated and no split token: a standard user (or UAC turned off)
+        default { return 'Unknown' }
+    }
+}
+
 function Test-ToolFaultElevated {
     if ($IsWindows) {
         try {
@@ -156,6 +203,7 @@ function Get-ToolFaultPlatformInfo {
         NativeArch   = $nativeArch
         ProcessArch  = $procArch
         IsElevated   = (Test-ToolFaultElevated)
+        ElevationType = (Get-ToolFaultElevationType)
         HasRosetta   = $hasRosetta
         LinuxDistro  = $linuxDistro
         LinuxVersion = $linuxVersion

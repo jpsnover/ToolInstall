@@ -460,6 +460,17 @@ function New-ToolFaultPlan {
         }
     }
 
+    # A standard user cannot answer a UAC prompt with a click: say up front which steps need an administrator.
+    $isStandardUser = ($Platform.PSObject.Properties['ElevationType'] -and $Platform.ElevationType -eq 'Standard')
+    foreach ($st in $orderedSteps) {
+        $needsAdmin = [bool]$st.ElevationRequired -or ([bool]$st.ElevatesSelf -and $st.Scope -eq 'AllUsers') -or
+            (@($st.Setup | Where-Object { $_ -and $_.Machine -and $_.When -ne 'onFailure' }).Count -gt 0)
+        $st | Add-Member -NotePropertyName 'NeedsAdministrator' -NotePropertyValue ($isStandardUser -and $needsAdmin) -Force
+        if ($st.NeedsAdministrator) {
+            $warnings.Add("$($st.ToolName) needs an administrator. You are signed in as a standard user, so Windows will ask for an administrator's name and password. If no administrator is available, choose [S] Change scope, or ask one to install it.")
+        }
+    }
+
     $canProceed = ($null -eq $planError -and $orderedSteps.Count -gt 0)
 
     return [pscustomobject]@{

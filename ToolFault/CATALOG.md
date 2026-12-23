@@ -221,10 +221,16 @@ Steps ToolFault runs after install when their check says they are needed. `insta
 
 | Tool | Step | Kind | When | Does |
 | --- | --- | --- | --- | --- |
+| 1Password CLI | `op.auth` | auth | onFailure | sign in to 1Password |
 | AWS CLI | `aws.sso` | auth | onFailure | renew your AWS SSO session |
 | AWS CLI | `aws.auth` | auth | onFailure | set up AWS credentials |
 | Azure Developer CLI | `azd.auth` | auth | onFailure | sign in to the Azure Developer CLI |
 | Azure CLI | `az.auth` | auth | onFailure | sign in to Azure |
+| Bitwarden CLI | `bw.auth` | auth | onFailure | log in to Bitwarden |
+| Claude Code | `claude.auth` | auth | onFailure | sign in to Claude Code |
+| cloudflared | `cloudflared.auth` | auth | onFailure | log in to Cloudflare for tunnels |
+| OpenAI Codex CLI | `codex.auth` | auth | onFailure | sign in to Codex |
+| GitHub Copilot CLI | `copilot.auth` | auth | onFailure | sign in to GitHub Copilot |
 | Docker CLI | `docker.engine` | service | onFailure | start the Docker engine |
 | Docker Desktop | `docker.engine` | service | onFailure | start the Docker engine |
 | Fast Node Manager | `fnm.shellInit` | shellInit | beforeResume | load fnm in every new shell |
@@ -232,10 +238,15 @@ Steps ToolFault runs after install when their check says they are needed. `insta
 | GitHub CLI | `gh.auth` | auth | onFailure | sign in to GitHub |
 | Git | `git.identity` | identity | install | set your commit identity |
 | GitLab CLI | `glab.auth` | auth | onFailure | sign in to GitLab |
+| Hugging Face Hub CLI | `hf.auth` | auth | onFailure | log in to Hugging Face |
 | Jujutsu | `jj.identity` | identity | install | set your commit identity |
 | mise | `mise.shellInit` | shellInit | beforeResume | load mise in every new shell |
 | Oh My Posh | `oh-my-posh.shellInit` | shellInit | beforeResume | use the Oh My Posh prompt in every new shell |
 | Ollama | `ollama.server` | service | onFailure | start the Ollama server |
+| Pulumi | `pulumi.auth` | auth | onFailure | log in to Pulumi |
 | Starship | `starship.shellInit` | shellInit | beforeResume | use the Starship prompt in every new shell |
+| Tailscale | `tailscale.auth` | auth | onFailure | log in to Tailscale |
+| Terraform | `terraform.auth` | auth | onFailure | log in to HCP Terraform |
+| Vault | `vault.auth` | auth | onFailure | log in to Vault |
 | zoxide | `zoxide.shellInit` | shellInit | beforeResume | load zoxide in every new shell |
 

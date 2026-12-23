@@ -209,11 +209,14 @@ Machine-scope steps (turning on Windows features, starting a machine service, an
 
 Built as proposed, with these specifics and differences:
 
-- **Where declarations live.** Shipped setup steps are in `ToolFault/Catalog/windows.setup.json`, keyed by tool id and merged into the catalog at load. The seed catalog data file is unchanged. A learned-catalog entry may carry its own `setup` array. The seed covers 16 tools with 17 steps:
+- **Where declarations live.** Shipped setup steps are in `ToolFault/Catalog/windows.setup.json`, keyed by tool id and merged into the catalog at load. The seed catalog data file is unchanged. A learned-catalog entry may carry its own `setup` array. The seed covers 27 tools with 28 steps:
   - identity: git, jj
-  - sign-in: gh, glab, az, azd, gcloud, aws
+  - sign-in: gh, glab, az, azd, gcloud, aws, 1Password, Bitwarden, Pulumi, Tailscale, HCP Terraform, Vault, cloudflared, Codex, Hugging Face, Copilot CLI, Claude Code
   - shell init: fnm, starship, zoxide, oh-my-posh, mise
   - services: Docker engine, Ollama server
+
+  Each sign-in command and failure message was checked against the tool's source or official docs. Six sign-in tools are deliberately not covered, and `notCovered` in the file records why: Gemini CLI, ngrok, kubectl, helm, and Docker registry sign-in (docker-cli, docker-desktop).
+- **A matching message is not proof.** When an error matches a step's pattern but the step's check passes (the user is already signed in), ToolFault offers nothing. This stops a broad pattern like Vault's "permission denied" from prompting a needless sign-in.
 - **Shared answers.** An input can name a `profileKey`. git and jj both use `identity.name` and `identity.email`, so one answer serves both.
 - **Suggestion order for identity.** The current tool config value comes first (`git:user.name`), so an existing setting is kept. Then the OS display name (decision above). For email, the GitHub noreply address follows the current git value.
 - **`check` may be a list.** Every check must pass. git identity checks both name and email.
@@ -221,9 +224,13 @@ Built as proposed, with these specifics and differences:
 - **Capture scope.** The shim captures stderr only when the command is a whole statement typed at the prompt (`CommandOrigin` Runspace). It is not used when the output is assigned, piped, redirected, used in a condition, or inside `$( )`. In those cases the shim resumes exactly as before. stdout and stdin stay on the terminal, so output is not part of the PowerShell pipeline on this path.
 - **Shell init in the current session is best effort.** It runs in ToolFault's module scope. Environment variables and anything the init defines with `global:` take effect at once, which covers zoxide, Starship and Oh My Posh. Plain definitions wait for the next session, which loads the profile block. Doing better needs reflection that Constrained Language Mode forbids.
 
+- **Hints on later runs use `PostCommandLookupAction`, not a feedback provider.** Tested on PowerShell 7.7: when a native command exits non-zero without writing an error record, the feedback subsystem raises neither its `Error` nor its `Success` trigger, so a provider never hears about the failure. Instead, `Enable-ToolFault` registers a `PostCommandLookupAction` that wraps only the commands of tools with `onFailure` steps, only when typed at the prompt.
+  - The wrapper runs the real command exactly as PowerShell would: arguments, pipeline input, the terminal, `$LASTEXITCODE`, and output that is assigned or redirected.
+  - It does nothing more unless the command exits non-zero. Then it runs that tool's cheap checks (`gh auth status`, a file test, the engine's ready check). If one fails, it prints one hint naming `Invoke-ToolFaultSetup`, at most once per tool every 5 minutes.
+  - `Get-Command`, scripts and ToolFault's own calls are not wrapped; they have origin `Internal`.
+  - The previous handler is chained and restored by `Disable-ToolFault`. `Set-ToolFaultConfig -SetupHints $false` turns hints off.
+- **Standard users.** The platform info carries `ElevationType` (`Elevated`, `Limited`, `Standard`, `Unknown`), read from the token's elevation type. For a standard user, every plan step that needs elevation is tagged "needs an administrator", with a warning that names the tool and suggests `[S] Change scope`. Such a plan never proceeds on the auto-consent timer or unattended. Machine-scope setup steps say the same before they run. If the native check cannot run (for example under Constrained Language Mode), the type is `Unknown` and no warning is shown.
+
 Not built yet:
 
-- The feedback-provider hint for failures on later runs, after the tool is on PATH.
-- Telling a standard user up front that an administrator is needed (token elevation type).
 - ConPTY capture.
-- Seed steps for the remaining sign-in tools (kubectl, terraform, pulumi, vault, the AI CLIs, and others) and for rustup first-run.

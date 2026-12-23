@@ -335,3 +335,50 @@ function Unregister-ToolFaultFeedbackProvider {
     }
     $script:FeedbackProviderRegistered = $false
 }
+
+function Register-ToolFaultHintHandler {
+    # Wraps commands of tools with onFailure setup, when typed at the prompt, so a failure can be followed by
+    # a setup hint. Chains any previous PostCommandLookupAction and is restored by Unregister.
+    if ($script:HintHandlerEnabled) { return }
+    Update-ToolFaultHintIndex
+    $script:CachedHintShim = New-ToolFaultHintShimScriptBlock
+    $script:PreviousPostCommandLookupAction = $ExecutionContext.InvokeCommand.PostCommandLookupAction
+    $mod = $ExecutionContext.SessionState.Module
+    $body = {
+        param($name, $e)
+        try {
+            if ($null -ne $script:PreviousPostCommandLookupAction) {
+                $script:PreviousPostCommandLookupAction.Invoke($name, $e)
+                if ($e.StopSearch) { return }
+            }
+            # Cheap, in-memory filter: this runs for every command lookup in the session.
+            $origin = if ($null -ne $script:HintOriginOverride) { $script:HintOriginOverride } else { $e.CommandOrigin }
+            if ($script:BypassHandler -or $origin -ne [System.Management.Automation.CommandOrigin]::Runspace) { return }
+            $cmd = $e.Command
+            if ($null -eq $cmd -or $cmd.CommandType -ne [System.Management.Automation.CommandTypes]::Application) { return }
+            $key = Normalize-ToolFaultCommandName -Name $name
+            if ($null -eq $script:HintCommandSet -or -not $script:HintCommandSet.Contains($key)) { return }
+            $script:HintPaths[$key.ToLowerInvariant()] = $cmd.Source
+            $e.CommandScriptBlock = $script:CachedHintShim
+        } catch {
+            Add-ToolFaultTrace "Hint handler error for '$name': $($_.Exception.Message)"
+        }
+    }
+    $bound = if ($null -ne $mod) { $mod.NewBoundScriptBlock($body) } else { $body }
+    $script:RegisteredHintHandler = [System.EventHandler[System.Management.Automation.CommandLookupEventArgs]]$bound
+    $ExecutionContext.InvokeCommand.PostCommandLookupAction = $script:RegisteredHintHandler
+    $script:HintHandlerEnabled = $true
+}
+
+function Unregister-ToolFaultHintHandler {
+    if (-not $script:HintHandlerEnabled) { return }
+    $current = $ExecutionContext.InvokeCommand.PostCommandLookupAction
+    if ([object]::ReferenceEquals($current, $script:RegisteredHintHandler)) {
+        $ExecutionContext.InvokeCommand.PostCommandLookupAction = $script:PreviousPostCommandLookupAction
+    } else {
+        Write-Warning 'ToolFault: PostCommandLookupAction was replaced by another module; leaving it in place.'
+    }
+    $script:PreviousPostCommandLookupAction = $null
+    $script:RegisteredHintHandler = $null
+    $script:HintHandlerEnabled = $false
+}

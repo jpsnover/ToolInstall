@@ -310,6 +310,7 @@ function Initialize-ToolFaultCatalogIndex {
     $script:ToolIdIndex = $mergedById
     $script:CommandIndex = $cmdIndex
     $script:LearnedPreferences = $learnedPrefs
+    if (Get-Command -Name Update-ToolFaultHintIndex -ErrorAction Ignore) { Update-ToolFaultHintIndex }
 }
 
 function Get-ToolFaultLearnedCatalogObject {

@@ -712,7 +712,22 @@ Describe 'Post-install setup' {
                     if ($s.when -eq 'onFailure') { @($s.failurePatterns).Count | Should -BeGreaterThan 0 -Because $s.id }
                     foreach ($pat in @($s.failurePatterns)) { { [regex]::new($pat) } | Should -Not -Throw }
                     if ($s.kind -eq 'auth') { $s.interactive | Should -BeTrue -Because "$($s.id): sign-in always happens in the tool's own flow" }
+                    foreach ($r in @($s.run)) { (@($r.args) -join ' ') | Should -Not -Match '(?i)token|password|secret' -Because "$($s.id) must not pass a secret as an argument" }
                 }
+            }
+            foreach ($p in $doc.notCovered.PSObject.Properties) {
+                $ids | Should -Contain $p.Name
+                $p.Value | Should -Not -BeNullOrEmpty
+            }
+        }
+        It 'covers every sign-in tool in the seed, or says why not' {
+            $doc = Get-Content (Join-Path $RepoRoot 'ToolFault/Catalog/windows.setup.json') -Raw | ConvertFrom-Json
+            $signIn = '1password-cli', 'aws-cli', 'azd', 'azure-cli', 'bitwarden-cli', 'claude-code', 'cloudflared', 'codex', 'copilot-cli',
+                'docker-cli', 'docker-desktop', 'gcloud', 'gemini-cli', 'gh', 'glab', 'helm', 'huggingface-cli', 'kubectl', 'ngrok',
+                'pulumi', 'tailscale', 'terraform', 'vault'
+            foreach ($id in $signIn) {
+                $hasAuth = $doc.setup.PSObject.Properties[$id] -and @($doc.setup.$id | Where-Object kind -eq 'auth').Count -gt 0
+                ($hasAuth -or [bool]$doc.notCovered.PSObject.Properties[$id]) | Should -BeTrue -Because $id
             }
         }
         It 'merges into the catalog at load' {
@@ -956,6 +971,21 @@ Describe 'Post-install setup' {
             }
         }
 
+        It 'offers nothing when the message matches but the check says setup is already done' {
+            $dir = Join-Path $env:TOOLFAULT_DATA_DIR 'tfauth-bin3'
+            New-Item -ItemType Directory $dir -Force | Out-Null
+            $cmdFile = Join-Path $dir 'tfauth.cmd'
+            Set-Content $cmdFile -Value @('@echo off', 'echo please run tfauth login 1>&2', 'exit /b 4')
+            $world.SignedIn = $true
+            $c = New-FakeConsole
+            InModuleScope ToolFault -Parameters @{ C = $c; T = $authTool; F = $cmdFile } {
+                $script:ConsoleAdapter = $C
+                Invoke-ToolFaultCapturedResume -FilePath $F -Tool $T -Steps @($T.setup) 2>$null
+                $global:LASTEXITCODE | Should -Be 4
+                $C.State.Prompts.Count | Should -Be 0
+            }
+        }
+
         It 'leaves the failure alone and marks it pending when the user says later' {
             $dir = Join-Path $env:TOOLFAULT_DATA_DIR 'tfauth-bin2'
             New-Item -ItemType Directory $dir -Force | Out-Null
@@ -1002,6 +1032,153 @@ Describe 'Post-install setup' {
                 InModuleScope ToolFault { $script:ProcessRunnerOverride = $null; $script:InstalledCommandOverride = $null }
                 Remove-Item $learnedPath -ErrorAction SilentlyContinue
                 InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+            }
+        }
+    }
+}
+
+Describe 'Setup hints on later runs' {
+    BeforeAll {
+        $script:hintDir = Join-Path $env:TOOLFAULT_DATA_DIR 'hint-bin'
+        New-Item -ItemType Directory $hintDir -Force | Out-Null
+        Set-Content (Join-Path $hintDir 'tfhint.cmd') -Value @('@echo off', 'if "%1"=="ok" (echo hint-ok %* & exit /b 0)', 'if "%1"=="pipe" (more & exit /b 0)', 'echo hint-fail %*', 'exit /b 5')
+        $script:pathBefore = $env:PATH
+        $env:PATH = "$hintDir;$env:PATH"
+        $script:signedIn = @{ Value = $false }
+        $state = $script:signedIn
+        $tool = [ordered]@{ id = 'tfhint'; name = 'TF Hint'; commands = @('tfhint'); verify = @{ type = 'exists' }
+            recipes = @(@{ mechanism = 'winget'; package = 'Test.TfHint'; arch = @('any'); scopes = @('CurrentUser') })
+            setup = @(@{ id = 'tfhint.auth'; kind = 'auth'; when = 'onFailure'; interactive = $true; description = 'sign in to TF Hint'
+                check = @(@{ command = 'tfhint-status'; args = @() }); run = @(@{ command = 'tfhint-login'; args = @() })
+                failurePatterns = @('please sign in') }) }
+        @{ schema = 1; os = 'windows'; generated = '2026-12-23'; preferences = @{}; tools = @($tool) } | ConvertTo-Json -Depth 10 |
+            Set-Content (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json')
+        InModuleScope ToolFault -Parameters @{ S = $state } {
+            Initialize-ToolFaultCatalogIndex -Force
+            $script:TestSignedIn = $false
+            $script:SetupCommandOverride = { param($c, $a) [pscustomobject]@{ ExitCode = [int](-not $script:TestSignedIn); StdOut = ''; StdErr = '' } }
+            $script:HintOriginOverride = [System.Management.Automation.CommandOrigin]::Runspace
+            $script:HintShownAt = @{}
+        }
+    }
+    BeforeEach {
+        InModuleScope ToolFault { $script:TestSignedIn = $false }
+        $script:hintConsole = New-FakeConsole
+        InModuleScope ToolFault -Parameters @{ C = $hintConsole } { $script:ConsoleAdapter = $C; $script:HintShownAt = @{} }
+        Enable-ToolFault
+    }
+    AfterEach {
+        Disable-ToolFault -Confirm:$false
+        InModuleScope ToolFault { $script:ConsoleAdapter = $null }
+    }
+    AfterAll {
+        $env:PATH = $pathBefore
+        InModuleScope ToolFault { $script:SetupCommandOverride = $null; $script:HintOriginOverride = $null }
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -ErrorAction SilentlyContinue
+        InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+    }
+
+    It 'hints once when a wrapped command fails and its check says setup is missing' {
+        $null = & ([scriptblock]::Create('tfhint go'))
+        $LASTEXITCODE | Should -Be 5
+        ($hintConsole.State.Output -join "`n") | Should -Match "tfhint may have failed because this isn't done yet: sign in to TF Hint\. Run 'Invoke-ToolFaultSetup tfhint'"
+        $null = & ([scriptblock]::Create('tfhint go'))
+        @($hintConsole.State.Output | Where-Object { $_ -match 'may have failed' }).Count | Should -Be 1
+        (InModuleScope ToolFault { (Get-ToolFaultSetupState)['tfhint']['tfhint.auth']['status'] }) | Should -Be 'pending'
+    }
+    It 'says nothing when the check passes, or when the command succeeds' {
+        InModuleScope ToolFault { $script:TestSignedIn = $true }
+        $null = & ([scriptblock]::Create('tfhint go'))
+        $LASTEXITCODE | Should -Be 5
+        InModuleScope ToolFault { $script:TestSignedIn = $false }
+        $out = & ([scriptblock]::Create('tfhint ok now'))
+        $LASTEXITCODE | Should -Be 0
+        ($out -join ' ') | Should -Match 'hint-ok ok now'
+        $hintConsole.State.Output | Should -BeNullOrEmpty
+    }
+    It 'runs the real command unchanged: output, pipeline input, Get-Command' {
+        $x = & ([scriptblock]::Create('tfhint ok captured'))
+        ($x -join ' ') | Should -Match 'hint-ok ok captured'
+        $piped = & ([scriptblock]::Create("'line-a','line-b' | tfhint pipe"))
+        ($piped -join ' ') | Should -Match 'line-a.*line-b'
+        (Get-Command tfhint).CommandType | Should -Be 'Application'
+    }
+    It 'can be turned off, and Disable-ToolFault removes the handler' {
+        InModuleScope ToolFault { $script:HintHandlerEnabled } | Should -BeTrue
+        Disable-ToolFault -Confirm:$false
+        $ExecutionContext.InvokeCommand.PostCommandLookupAction | Should -BeNullOrEmpty
+        Set-ToolFaultConfig -SetupHints $false -Confirm:$false
+        try {
+            Enable-ToolFault
+            InModuleScope ToolFault { $script:HintHandlerEnabled } | Should -BeFalse
+        } finally { Set-ToolFaultConfig -SetupHints $true -Confirm:$false }
+    }
+}
+
+Describe 'Standard users and elevation' {
+    BeforeAll {
+        $script:planFor = {
+            param($Type, $Cmd, $Scope)
+            InModuleScope ToolFault -Parameters @{ T = $Type; C = $Cmd; S = $Scope } {
+                $script:ElevationTypeOverride = $T
+                $script:InstalledCommandOverride = { param($c, $t) $null }
+                $script:SetupCommandOverride = { param($c, $a) [pscustomobject]@{ ExitCode = 1; StdOut = ''; StdErr = '' } }
+                try {
+                    $plat = Get-ToolFaultPlatformInfo -Refresh
+                    New-ToolFaultPlan -Commands $C -Scope $S -Platform $plat
+                } finally {
+                    $script:ElevationTypeOverride = $null; $script:InstalledCommandOverride = $null; $script:SetupCommandOverride = $null
+                    $null = Get-ToolFaultPlatformInfo -Refresh
+                }
+            }
+        }
+    }
+    It 'reports this session as Elevated, Limited, Standard or Unknown' {
+        InModuleScope ToolFault { (Get-ToolFaultPlatformInfo).ElevationType } | Should -BeIn @('Elevated', 'Limited', 'Standard', 'Unknown')
+    }
+    It 'warns a standard user up front that a machine-wide install needs an administrator' {
+        $plan = & $planFor 'Standard' 'git' 'AllUsers'
+        $plan.Steps[-1].NeedsAdministrator | Should -BeTrue
+        ($plan.Warnings -join "`n") | Should -Match "Git needs an administrator\. You are signed in as a standard user"
+        (InModuleScope ToolFault -Parameters @{ P = $plan } { Format-ToolFaultPlanSummary -Plan $P }) | Should -Match 'needs an administrator'
+    }
+    It 'does not warn an administrator with a filtered token, or a per-user install' {
+        $plan = & $planFor 'Limited' 'git' 'AllUsers'
+        $plan.Steps[-1].NeedsAdministrator | Should -BeFalse
+        ($plan.Warnings -join "`n") | Should -Not -Match 'needs an administrator'
+        $plan = & $planFor 'Standard' 'git' 'CurrentUser'
+        @($plan.Steps | Where-Object NeedsAdministrator).Count | Should -Be 0
+    }
+    It 'never lets the auto-consent timer or an unattended run lead into an administrator prompt' {
+        $plan = & $planFor 'Standard' 'git' 'AllUsers'
+        Set-ToolFaultSetupProfile -Value @{ 'identity.name' = 'S'; 'identity.email' = 's@example.com' } -Confirm:$false
+        $c = New-FakeConsole -Interactive $true
+        $cfg = [pscustomobject]@{ AutoConsent = 'AllUsers'; AutoConsentDelaySeconds = 10; AutoConsentTrust = 'Catalog'; Unattended = $true; UnattendedAllowList = @('git') }
+        InModuleScope ToolFault -Parameters @{ C = $c; P = $plan; Cfg = $cfg } {
+            $script:ConsoleAdapter = $C
+            Test-ToolFaultAutoConsentEligible -Plan $P -Config $Cfg | Should -BeFalse
+            $script:ConsoleAdapter = [pscustomobject]@{ IsInteractive = { $false }; CanPollKey = { $false }; FlushInput = {}; WriteLine = {}; ReadLine = {} }
+            (Request-ToolFaultConsent -Plan $P -Config $Cfg).Decision | Should -Be 'NonInteractive'
+            $script:ConsoleAdapter = $null
+        }
+        Set-ToolFaultSetupProfile -Remove 'identity.name', 'identity.email' -Confirm:$false
+    }
+    It 'tells a standard user before machine-scope setup runs' {
+        $svc = [pscustomobject]@{ id = 'tfm'; name = 'M'; commands = @('tfm'); setup = @([pscustomobject]@{
+            id = 'tfm.feature'; kind = 'config'; when = 'install'; scope = 'machine'; description = 'turn on the feature'
+            run = @([pscustomobject]@{ command = 'tfm'; args = @('on') }) }) }
+        $c = New-FakeConsole
+        InModuleScope ToolFault -Parameters @{ C = $c; T = $svc } {
+            $script:ConsoleAdapter = $C
+            $script:ElevationTypeOverride = 'Standard'
+            $script:SetupCommandOverride = { param($cm, $a, $i, $e) [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = ''; Elevate = $e } }
+            try {
+                $null = Get-ToolFaultPlatformInfo -Refresh
+                (Invoke-ToolFaultSetupStep -Tool $T -Step $T.setup[0] -Force).Result | Should -Be 'ok'
+                ($C.State.Output -join "`n") | Should -Match "'turn on the feature' needs an administrator"
+            } finally {
+                $script:ElevationTypeOverride = $null; $script:SetupCommandOverride = $null; $script:ConsoleAdapter = $null
+                $null = Get-ToolFaultPlatformInfo -Refresh
             }
         }
     }

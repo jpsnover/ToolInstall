@@ -79,6 +79,7 @@ function Format-ToolFaultPlanSummary {
         $tags = [System.Collections.Generic.List[string]]::new()
         if ($step.ScopeBehavior -eq 'InstallerDecides') { $tags.Add('installer decides scope') }
         if ($step.Emulated) { $tags.Add("$($step.Arch) emulated") }
+        if ($step.PSObject.Properties['NeedsAdministrator'] -and $step.NeedsAdministrator) { $tags.Add('needs an administrator') }
         if ($step.ElevationRequired) { $tags.Add("elevation: $($step.ElevationMethod)") }
         elseif ($step.ElevatesSelf) { $tags.Add('elevates self') }
         if ($step.ResolverSource -eq 'Llm') {
@@ -224,6 +225,8 @@ function Test-ToolFaultAutoConsentEligible {
         if ($step.Trust -notin $allowedTrusts) {
             return $false
         }
+        # A standard user must type an administrator's credentials; a timer cannot lead into that.
+        if ($step.PSObject.Properties['NeedsAdministrator'] -and $step.NeedsAdministrator) { return $false }
         # Setup that needs a person, or answers that are only suggestions, needs the standard prompt.
         foreach ($item in @($step.Setup | Where-Object { $_ })) {
             if (-not (Test-ToolFaultSetupItemTimerSafe -Item $item)) { return $false }
@@ -425,6 +428,10 @@ function Request-ToolFaultConsent {
                     $allAllowed = $false
                     break
                 }
+            }
+            # With no person present, nobody can supply an administrator's credentials.
+            if (@($Plan.Steps | Where-Object { $_.PSObject.Properties['NeedsAdministrator'] -and $_.NeedsAdministrator }).Count -gt 0) {
+                $allAllowed = $false
             }
             if ($allAllowed -and $Plan.CanProceed -and -not $Plan.IsAmbiguous) {
                 # With no person present, only setup that is timer-safe runs; the rest is left pending.

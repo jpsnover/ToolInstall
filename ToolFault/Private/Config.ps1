@@ -58,6 +58,7 @@ function Get-ToolFaultDefaultConfig {
         MaxDepth                = 5
         NeverFault              = @()
         Setup                   = 'Prompt'
+        SetupHints              = $true
         LlmConfig               = @{
             Provider     = $null
             Endpoint     = $null
@@ -180,6 +181,7 @@ function Get-ToolFaultEffectiveConfig {
         UnattendedAllowList     = @($cfg['UnattendedAllowList'])
         MaxDepth                = [int]$cfg['MaxDepth']
         NeverFault              = @($cfg['NeverFault'])
+        SetupHints              = [bool]$cfg['SetupHints']
         Setup                   = if ([string]$cfg['Setup'] -in @('Prompt', 'Skip')) { [string]$cfg['Setup'] } else { 'Prompt' }
         LlmConfig               = $cfg['LlmConfig']
         PolicyApplied           = $policyApplied

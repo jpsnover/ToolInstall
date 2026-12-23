@@ -201,6 +201,11 @@ function Test-ToolFaultSetupCheck {
     if ($null -eq $Step.PSObject.Properties['check'] -or $null -eq $Step.check) { return $false }
 
     foreach ($check in @($Step.check)) {
+        # A path check passes when the file exists (for tools that keep their sign-in in a file).
+        if ($check.PSObject.Properties['path'] -and $check.path) {
+            if (-not (Test-Path -LiteralPath (Expand-ToolFaultPath -Path ([string]$check.path)) -PathType Leaf)) { return $false }
+            continue
+        }
         $res = Invoke-ToolFaultSetupCommand -Spec $check
         if ($null -eq $res -or ($res.PSObject.Properties['NotFound'] -and $res.NotFound)) { return $false }
         $expect = if ($check.PSObject.Properties['expect'] -and $check.expect) { [string]$check.expect } else { 'exit0' }
@@ -406,6 +411,15 @@ function Invoke-ToolFaultSetupStep {
     if ($interactive -and -not (Test-ToolFaultInteractive)) {
         Set-ToolFaultSetupState -ToolId $Tool.id -StepId $id -Status 'pending'
         return (& $result 'pending' 'Needs a person at the terminal.')
+    }
+
+    if ($machine -and (Get-ToolFaultPlatformInfo).ElevationType -eq 'Standard') {
+        if (-not (Test-ToolFaultInteractive)) {
+            Set-ToolFaultSetupState -ToolId $Tool.id -StepId $id -Status 'pending'
+            return (& $result 'pending' 'Needs an administrator, and no person is present.')
+        }
+        $adapter = Get-ToolFaultConsoleAdapter
+        & $adapter.WriteLine "ToolFault: '$($Step.description)' needs an administrator. You are signed in as a standard user, so Windows will ask for an administrator's name and password."
     }
 
     if ($null -eq $Inputs) { $Inputs = @(Resolve-ToolFaultSetupInputs -Tool $Tool -Step $Step) }
@@ -700,6 +714,10 @@ function Invoke-ToolFaultCapturedResume {
     $step = Find-ToolFaultFailureStep -Steps $Steps -StdErr $run.StdErrTail
     $run.StdErrTail = $null   # matched and discarded; never stored
     if ($null -eq $step) { return }
+    # A matching message is not proof: when the step has a check and it passes (already signed in),
+    # the failure is about something else, so offer nothing.
+    $hasCheck = ($null -ne $step.PSObject.Properties['check'] -and $null -ne $step.check)
+    if ($hasCheck -and (Test-ToolFaultSetupCheck -Step $step)) { return }
 
     $desc = if ($step.description) { [string]$step.description } else { [string]$step.id }
     $cmdName = [System.IO.Path]::GetFileNameWithoutExtension($FilePath)
@@ -751,6 +769,88 @@ function Invoke-ToolFaultCapturedResume {
     $retry = Invoke-ToolFaultTeeProcess -FilePath $FilePath -Arguments $Arguments
     $retry.StdErrTail = $null
     $global:LASTEXITCODE = $retry.ExitCode
+}
+
+#endregion
+
+#region Hints on later runs (the tool is on PATH and the fault shim is no longer involved)
+
+function Update-ToolFaultHintIndex {
+    # Commands whose tools declare onFailure setup. Only these are wrapped by the hint handler.
+    $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -ne $script:ToolIdIndex) {
+        foreach ($tool in $script:ToolIdIndex.Values) {
+            if (@(Get-ToolFaultToolSetupSteps -Tool $tool -When @('onFailure')).Count -eq 0) { continue }
+            foreach ($c in @($tool.commands)) { if (-not [string]::IsNullOrWhiteSpace($c)) { $null = $set.Add($c) } }
+        }
+    }
+    $script:HintCommandSet = $set
+    if ($null -eq $script:HintPaths) { $script:HintPaths = @{} }
+    if ($null -eq $script:HintShownAt) { $script:HintShownAt = @{} }
+}
+
+function New-ToolFaultHintShimScriptBlock {
+    # Runs the real command exactly as PowerShell would (arguments, pipeline input, terminal, $LASTEXITCODE),
+    # then, only when it exited non-zero, checks whether a setup step is missing and prints a hint.
+    $mod = $ExecutionContext.SessionState.Module
+    $body = {
+        begin {
+            $hintName = Normalize-ToolFaultCommandName -Name ([System.IO.Path]::GetFileName($MyInvocation.InvocationName))
+            $hintPath = $script:HintPaths[$hintName.ToLowerInvariant()]
+            $hintSp = $null
+            if ($MyInvocation.ExpectingInput) {
+                $hintSp = { & $hintPath @args }.GetSteppablePipeline($MyInvocation.CommandOrigin, $args)
+                $hintSp.Begin($true)
+            }
+        }
+        process {
+            if ($null -ne $hintSp) { $hintSp.Process($_) }
+        }
+        end {
+            if ($null -ne $hintSp) { $hintSp.End() } else { & $hintPath @args }
+            $hintCode = $global:LASTEXITCODE
+            if ($hintCode -ne 0) {
+                try { Invoke-ToolFaultSetupHint -CommandName $hintName } catch { Add-ToolFaultTrace "Setup hint failed: $($_.Exception.Message)" }
+                $global:LASTEXITCODE = $hintCode
+            }
+        }
+    }
+    if ($null -ne $mod) { return $mod.NewBoundScriptBlock($body) }
+    return $body
+}
+
+function Invoke-ToolFaultSetupHint {
+    # Called after a wrapped command failed. Runs the cheap checks of the tool's onFailure steps and, if one
+    # fails, prints one hint. Shown at most once per tool every HintIntervalSeconds.
+    param([Parameter(Mandatory)][string]$CommandName, [int]$HintIntervalSeconds = 300)
+
+    $cfg = Get-ToolFaultEffectiveConfig
+    if (-not $cfg.SetupHints -or $cfg.Setup -eq 'Skip') { return }
+    Initialize-ToolFaultCatalogIndex
+    $key = $CommandName.ToLowerInvariant()
+    if (-not $script:CommandIndex.ContainsKey($key)) { return }
+
+    foreach ($tool in @($script:CommandIndex[$key])) {
+        $steps = @(Get-ToolFaultToolSetupSteps -Tool $tool -When @('onFailure'))
+        if ($steps.Count -eq 0) { continue }
+        if ($script:HintShownAt.ContainsKey($tool.id) -and ([DateTime]::UtcNow - $script:HintShownAt[$tool.id]).TotalSeconds -lt $HintIntervalSeconds) { return }
+
+        $missing = foreach ($s in $steps) {
+            $probe = if ($null -ne $s.PSObject.Properties['check'] -and $null -ne $s.check) { $s }
+                     elseif ($null -ne $s.PSObject.Properties['ready'] -and $null -ne $s.ready) { [pscustomobject]@{ id = "$($s.id).ready"; kind = 'check'; check = @($s.ready.check) } }
+                     else { $null }
+            if ($null -ne $probe -and -not (Test-ToolFaultSetupCheck -Step $probe)) { $s }
+        }
+        $missing = @($missing)
+        if ($missing.Count -eq 0) { continue }
+
+        $what = (@($missing | ForEach-Object { if ($_.description) { $_.description } else { $_.id } }) | Select-Object -Unique) -join ' or '
+        foreach ($m in $missing) { Set-ToolFaultSetupState -ToolId $tool.id -StepId $m.id -Status 'pending' }
+        $script:HintShownAt[$tool.id] = [DateTime]::UtcNow
+        $adapter = Get-ToolFaultConsoleAdapter
+        & $adapter.WriteLine "ToolFault: $CommandName may have failed because this isn't done yet: $what. Run 'Invoke-ToolFaultSetup $CommandName' to do it, then run your command again."
+        return
+    }
 }
 
 #endregion

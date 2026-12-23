@@ -3,7 +3,7 @@
   "os": "windows",
   "generated": "2026-12-23",
   "description": "Post-install setup declarations for the shipped Windows catalog, keyed by tool id. See spec/Post-install setup proposal.md.",
-  "status": "Commands and failure patterns are curated from each tool's documentation and are not yet install-tested.",
+  "status": "Commands and failure patterns were checked against each tool's source code or official documentation on 2026-12-23. None is install-tested yet. Notes: Tailscale prints its sign-in messages to stdout, so only the later-run hint (which uses the check) covers it, not stderr matching. 1Password's 'op signin' assumes the desktop app's CLI integration; without it, op prints a session variable to set by hand. Copilot has no status command, so it is matched by error text only and gets no later-run hint.",
   "setup": {
     "git": [
       {
@@ -529,6 +529,350 @@
         ],
         "retrySafe": true
       }
+    ],
+    "1password-cli": [
+      {
+        "id": "op.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to 1Password",
+        "run": [
+          {
+            "command": "op",
+            "args": [
+              "signin"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "account is not signed in",
+          "You are not currently signed in",
+          "No accounts configured for use with 1Password CLI"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "op",
+            "args": [
+              "whoami"
+            ],
+            "expect": "exit0"
+          }
+        ]
+      }
+    ],
+    "bitwarden-cli": [
+      {
+        "id": "bw.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to Bitwarden",
+        "run": [
+          {
+            "command": "bw",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "You are not logged in"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "bw",
+            "args": [
+              "status"
+            ],
+            "expect": "match",
+            "pattern": "\"status\"\\s*:\\s*\"(locked|unlocked)\""
+          }
+        ]
+      }
+    ],
+    "pulumi": [
+      {
+        "id": "pulumi.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to Pulumi",
+        "run": [
+          {
+            "command": "pulumi",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "this command requires logging in",
+          "SAML SSO authentication is required"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "pulumi",
+            "args": [
+              "whoami"
+            ],
+            "expect": "exit0"
+          }
+        ]
+      }
+    ],
+    "tailscale": [
+      {
+        "id": "tailscale.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to Tailscale",
+        "run": [
+          {
+            "command": "tailscale",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Logged out\\.",
+          "Log in at:"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "tailscale",
+            "args": [
+              "status",
+              "--json"
+            ],
+            "expect": "match",
+            "pattern": "\"BackendState\"\\s*:\\s*\"(Running|Starting|Stopped)\""
+          }
+        ]
+      }
+    ],
+    "terraform": [
+      {
+        "id": "terraform.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to HCP Terraform",
+        "run": [
+          {
+            "command": "terraform",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Required token could not be found"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "path": "%APPDATA%\\terraform.d\\credentials.tfrc.json"
+          }
+        ]
+      }
+    ],
+    "vault": [
+      {
+        "id": "vault.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to Vault",
+        "run": [
+          {
+            "command": "vault",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Error looking up token",
+          "missing client token",
+          "permission denied"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "vault",
+            "args": [
+              "token",
+              "lookup",
+              "-format=json"
+            ],
+            "expect": "exit0"
+          }
+        ]
+      }
+    ],
+    "cloudflared": [
+      {
+        "id": "cloudflared.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to Cloudflare for tunnels",
+        "run": [
+          {
+            "command": "cloudflared",
+            "args": [
+              "tunnel",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Cannot determine default origin certificate path",
+          "cannot find a valid certificate"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "path": "%USERPROFILE%\\.cloudflared\\cert.pem"
+          }
+        ]
+      }
+    ],
+    "codex": [
+      {
+        "id": "codex.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to Codex",
+        "run": [
+          {
+            "command": "codex",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Not logged in\\. Run `codex login`",
+          "refresh token has expired"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "codex",
+            "args": [
+              "login",
+              "status"
+            ],
+            "expect": "exit0"
+          }
+        ]
+      }
+    ],
+    "huggingface-cli": [
+      {
+        "id": "hf.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "log in to Hugging Face",
+        "run": [
+          {
+            "command": "hf",
+            "args": [
+              "auth",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Not logged in\\. Run .hf auth login.",
+          "Invalid user token"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "hf",
+            "args": [
+              "auth",
+              "whoami"
+            ],
+            "expect": "exit0"
+          }
+        ]
+      }
+    ],
+    "copilot-cli": [
+      {
+        "id": "copilot.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to GitHub Copilot",
+        "run": [
+          {
+            "command": "copilot",
+            "args": [
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "No authentication information found",
+          "Authentication token found but could not be validated"
+        ],
+        "retrySafe": false
+      }
+    ],
+    "claude-code": [
+      {
+        "id": "claude.auth",
+        "kind": "auth",
+        "when": "onFailure",
+        "interactive": true,
+        "description": "sign in to Claude Code",
+        "run": [
+          {
+            "command": "claude",
+            "args": [
+              "auth",
+              "login"
+            ]
+          }
+        ],
+        "failurePatterns": [
+          "Not logged in · Please run /login",
+          "Login expired",
+          "OAuth session expired"
+        ],
+        "retrySafe": false,
+        "check": [
+          {
+            "command": "claude",
+            "args": [
+              "auth",
+              "status"
+            ],
+            "expect": "exit0"
+          }
+        ]
+      }
     ]
+  },
+  "notCovered": {
+    "gemini-cli": "Signs in inside its own first interactive run; there is no status command, and API-key users have no credentials file to check.",
+    "ngrok": "The only sign-in takes an authtoken as a command-line argument, environment variable or config edit; ToolFault never handles tokens.",
+    "kubectl": "Has no sign-in of its own; credentials come from kubeconfig and cloud CLIs (az, gcloud, aws), which have their own steps. 'Unauthorized' does not say which.",
+    "helm": "Has no sign-in of its own; 'helm registry login' covers one OCI registry and needs a username and password.",
+    "docker-cli": "Registry sign-in depends on which registry a command uses; the error does not say. The engine step is covered.",
+    "docker-desktop": "Registry sign-in depends on which registry a command uses; the error does not say. The engine step is covered."
   }
 }

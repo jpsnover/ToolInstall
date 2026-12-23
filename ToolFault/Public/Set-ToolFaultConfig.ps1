@@ -17,6 +17,7 @@ function Set-ToolFaultConfig {
         [string[]]$RemoveNeverFault,
         [hashtable]$LlmConfig,
         [ValidateSet('Prompt', 'Skip')][string]$Setup,
+        [bool]$SetupHints,
         [switch]$Reset
     )
 
@@ -42,6 +43,7 @@ function Set-ToolFaultConfig {
     if ($PSBoundParameters.ContainsKey('MaxDepth'))                { $cfg['MaxDepth']                = $MaxDepth }
     if ($PSBoundParameters.ContainsKey('NeverFault'))              { $cfg['NeverFault']              = @($NeverFault) }
     if ($PSBoundParameters.ContainsKey('Setup'))                   { $cfg['Setup']                   = $Setup }
+    if ($PSBoundParameters.ContainsKey('SetupHints'))              { $cfg['SetupHints']              = $SetupHints }
     if ($PSBoundParameters.ContainsKey('LlmConfig'))               { $cfg['LlmConfig']               = $LlmConfig }
 
     if ($PSBoundParameters.ContainsKey('AddNeverFault')) {

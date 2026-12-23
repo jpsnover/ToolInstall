@@ -28,6 +28,15 @@ $script:SessionInitOverride = $null
 $script:OSDisplayNameOverride = $null
 $script:CachedOSDisplayName = $null
 $script:ResumeCaptureOriginOverride = $null
+$script:ElevationTypeOverride = $null
+$script:HintHandlerEnabled = $false
+$script:HintCommandSet = $null
+$script:HintPaths = @{}
+$script:HintShownAt = @{}
+$script:CachedHintShim = $null
+$script:PreviousPostCommandLookupAction = $null
+$script:RegisteredHintHandler = $null
+$script:HintOriginOverride = $null
 $script:InstalledCommandOverride = $null
 
 # Load private implementation files in deterministic order

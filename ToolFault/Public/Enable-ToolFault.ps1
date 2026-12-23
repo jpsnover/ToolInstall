@@ -75,6 +75,9 @@ function Enable-ToolFault {
             $script:RegisteredHandler = [System.EventHandler[System.Management.Automation.CommandLookupEventArgs]]$boundHandler
             $ExecutionContext.InvokeCommand.CommandNotFoundAction = $script:RegisteredHandler
             $script:HandlerEnabled = $true
+
+            # Setup hints on later runs: wrap only commands of tools that declare onFailure setup.
+            if ((Get-ToolFaultEffectiveConfig).SetupHints) { Register-ToolFaultHintHandler }
         }
     }
 

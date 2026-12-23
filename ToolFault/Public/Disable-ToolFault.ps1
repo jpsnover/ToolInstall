@@ -18,6 +18,10 @@ function Disable-ToolFault {
         }
     }
 
+    if ($script:HintHandlerEnabled -and $PSCmdlet.ShouldProcess('$ExecutionContext.InvokeCommand.PostCommandLookupAction', 'Remove ToolFault setup-hint handler')) {
+        Unregister-ToolFaultHintHandler
+    }
+
     if ($script:FeedbackProviderRegistered) {
         if ($PSCmdlet.ShouldProcess('FeedbackProvider subsystem', 'Unregister ToolFault suggest-only feedback provider')) {
             Unregister-ToolFaultFeedbackProvider
