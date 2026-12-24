@@ -99,6 +99,10 @@ function Invoke-ToolFault {
 
             if (-not $plan.CanProceed) {
                 $sw.Stop()
+                if ($plan.FailureNote -and (Test-ToolFaultInteractive)) {
+                    $adapter = Get-ToolFaultConsoleAdapter
+                    & $adapter.WriteLine "ToolFault: $($plan.FailureNote)"
+                }
                 Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'NotFound' -Result 'Failed' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
                 & $throwNotFound $Name
             }
@@ -118,7 +122,6 @@ function Invoke-ToolFault {
                 }
                 foreach ($k in $picked.Keys) {
                     $preferredMap[$k] = $picked[$k]
-                    Set-ToolFaultLearnedPreference -Command $k -ToolId $picked[$k]
                 }
                 continue
             }
@@ -242,6 +245,33 @@ function Invoke-ToolFault {
                 & $throwNotFound $Name
             }
 
+            # winget E_ABORT (0x80004004) does not say how the installer ended. If Windows asks winget to shut down
+            # (it was updating winget itself), winget lets the installer finish and then returns this. Check the tool.
+            if ($step.Mechanism -eq 'winget' -and $installRes.ExitCode -eq -2147467260) {
+                $probe = Find-ToolFaultBinary -CommandName $step.Command -Recipe $step.Recipe -Scope $step.Scope -RegistryDiffDirs $regDiffDirs
+                if ($null -ne $probe -and (Invoke-ToolFaultVerifyCommand -Tool $step.Tool -BinaryPath $probe.Path -PlannedArch $step.Arch -Platform $plat).Passed) {
+                    Write-Warning "ToolFault: winget reported that it was aborted, but '$($step.ToolName)' is installed and passes its check. Continuing."
+                    $installRes.ExitCode = 0
+                }
+            }
+
+            # Some winget failures are about this terminal or this moment, not the recipe: say what happened and
+            # record no failed observation, so the recipe is offered again next time.
+            $notRecipeFault = $null
+            if ($step.Mechanism -eq 'winget') {
+                $notRecipeFault = switch ($installRes.ExitCode) {
+                    -1978335107 { "winget will not install '$($step.ToolName)' for the current user from an administrator terminal. Run '$normName' in a non-administrator terminal." }   # 0x8a15007d
+                    -1978335215 { "The download for '$($step.ToolName)' does not match the checksum in winget's manifest, so it was not installed. This usually means the publisher replaced the file and winget has not caught up. Try again later, or choose another provider if there is one." }   # 0x8a150011
+                    -1978335224 { "The download for '$($step.ToolName)' failed. Check the network and try again." }   # 0x8a150008
+                }
+            }
+            if ($notRecipeFault) {
+                $sw.Stop()
+                Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Blocked' -ErrorMessage $notRecipeFault -DurationMs ([int]$sw.ElapsedMilliseconds)
+                Write-Warning "ToolFault: $notRecipeFault"
+                & $throwNotFound $Name
+            }
+
             if ($installRes.ExitCode -ne 0) {
                 $errMsg = "Install of '$($step.ToolName)' ($($step.Mechanism) $($step.Package)) failed with exit code $($installRes.ExitCode). $($installRes.StdErr)".Trim()
                 $null = Add-ToolFaultObservation -Tool $step.Tool -Recipe $step.Recipe -Result 'failed' -Scope $step.Scope -ErrorMessage $errMsg
@@ -352,6 +382,10 @@ function Invoke-ToolFault {
                     Observation = $obs
                 }
             }
+        }
+
+        foreach ($k in $preferredMap.Keys) {
+            Set-ToolFaultLearnedPreference -Command $k -ToolId $preferredMap[$k]
         }
 
         $primary = if ($batchTools.ContainsKey($normName)) { $batchTools[$normName] } else { $stepResults[$stepResults.Count - 1] }

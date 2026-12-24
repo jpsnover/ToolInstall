@@ -375,6 +375,7 @@ function New-ToolFaultPlan {
         }
     }
 
+    $failureNote = $null
     foreach ($cmdName in $normalizedCmds) {
         # Typo check first (before any network/index/LLM lookup)
         $typo = Find-ToolFaultTypoMatch -Name $cmdName
@@ -403,6 +404,14 @@ function New-ToolFaultPlan {
                 $planError = "No recipe for '$cmdName' supports scope '$requestedScope'. Available in '$($fit.AlternateScope)' scope."
             } else {
                 $planError = "No recipe for '$cmdName' fits $($Platform.OS) $($Platform.OSVersion) ($($Platform.NativeArch)) under current policy."
+                # A recipe held back by an earlier failure must say so; otherwise it looks like ToolFault knows nothing.
+                $prior = @($candidates | ForEach-Object { $_.Tool.observations } | Where-Object {
+                        $_.result -eq 'failed' -and $_.arch -eq $Platform.NativeArch -and $_.osVersion -eq $Platform.OSVersion
+                    }) | Select-Object -Last 1
+                if ($prior) {
+                    $failureNote = "'$cmdName' is not offered because installing it failed here on $($prior.date): $($prior.error) To try again, remove that observation from $(Get-ToolFaultLearnedCatalogPath)."
+                    $planError = $failureNote
+                }
             }
             break
         }
@@ -491,5 +500,6 @@ function New-ToolFaultPlan {
         Warnings               = $warnings.ToArray()
         CanProceed             = $canProceed
         Reason                 = $planError
+        FailureNote            = $failureNote
     }
 }

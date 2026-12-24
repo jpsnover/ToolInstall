@@ -378,6 +378,11 @@ function Get-ToolFaultInstallCommandSpec {
                 $cmdArgList.Add('--scope'); $cmdArgList.Add('user')
             } elseif ($Scope -eq 'AllUsers' -and ($declaredScopes -contains 'AllUsers')) {
                 $cmdArgList.Add('--scope'); $cmdArgList.Add('machine')
+            } elseif ($Scope -eq 'AllUsers' -and $declaredScopes.Count -eq 0 -and $Recipe.PSObject.Properties['installerTypes'] -and
+                @($Recipe.installerTypes).Count -gt 0 -and @(@($Recipe.installerTypes) -notmatch '^(zip/)?portable$').Count -eq 0) {
+                # Portable packages declare no scope and winget then installs them per user, which it refuses to do
+                # from an administrator terminal. winget accepts --scope for them whatever the manifest says.
+                $cmdArgList.Add('--scope'); $cmdArgList.Add('machine')
             }
             if (-not [string]::IsNullOrWhiteSpace($Arch) -and $Arch -notin @('any', 'neutral')) {
                 $cmdArgList.Add('--architecture'); $cmdArgList.Add($Arch)

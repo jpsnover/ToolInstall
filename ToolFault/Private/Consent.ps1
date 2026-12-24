@@ -261,13 +261,14 @@ function Invoke-ToolFaultAutoConsentCountdown {
     foreach ($item in @($Plan.Steps | ForEach-Object { $_.Setup } | Where-Object { $_ -and $_.When -ne 'onFailure' })) {
         & $adapter.WriteLine "  Then: $($item.Description) (if not already done)."
     }
-    & $adapter.WriteLine "  Press any key to review, Ctrl+C to cancel."
+    & $adapter.WriteLine "  Press Enter to install now, any other key to review, Ctrl+C to cancel."
 
     $totalMs = $delaySec * 1000
     $elapsedMs = 0
     $pollMs = 50
     $interrupted = $false
     $cancelled = $false
+    $accepted = $false
 
     while ($elapsedMs -lt $totalMs) {
         if (& $adapter.KeyAvailable) {
@@ -277,10 +278,12 @@ function Invoke-ToolFaultAutoConsentCountdown {
                 ($key.Key -eq [System.ConsoleKey]::C -and ($key.Modifiers -band [System.ConsoleModifiers]::Control)) -or
                 ([int]$key.KeyChar -eq 3))) {
                 $cancelled = $true
+            } elseif ($null -ne $key -and $key.Key -eq [System.ConsoleKey]::Enter) {
+                $accepted = $true
             } else {
                 $interrupted = $true
             }
-            # Discard interrupting key and flush remaining input buffer so type-ahead cannot approve
+            # Discard the key and flush remaining input buffer so type-ahead cannot approve
             & $adapter.FlushInput
             break
         }
@@ -308,10 +311,11 @@ function Invoke-ToolFaultAutoConsentCountdown {
         }
     }
 
+    # Enter is the user saying yes; the timer running out is auto-consent. The audit log keeps them apart.
     return [pscustomobject]@{
         Approved    = $true
         Decision    = 'Approved'
-        ConsentMode = 'AutoConsent'
+        ConsentMode = if ($accepted) { 'Explicit' } else { 'AutoConsent' }
         Action      = 'Proceed'
         NewScope    = $null
     }

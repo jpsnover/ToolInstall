@@ -123,7 +123,7 @@ Typos must not become installs or LLM calls. A name within edit distance 2 of an
 
 The mapping is many-to-many. One package provides several commands (`node`, `npm`, `npx`), and one command has several providers (`python`, `java`). When more than one recipe fits, the prompt lists them and remembers the choice in the learned catalog.
 
-A bare machine has no API key and possibly no index, so the shipped catalog has to cover the bootstrap set by itself. That is the purpose of the seed file of 200 Windows tools.
+A bare machine has no API key and possibly no index, so the shipped catalog has to cover the bootstrap set by itself. That is the purpose of the seed file of 290 Windows tools.
 
 ## Catalog: the generated data file
 
@@ -192,7 +192,7 @@ Recipes describe how to install; observations record that it worked on a specifi
 
 The module also renders `CATALOG.md` from the JSON at build time, as the human-readable document of commands, mechanisms and locations.
 
-The Windows seed, `Catalog/windows.json`, holds 200 tools and 269 commands chosen for AI developers and IT pros on Windows 11. 182 recipes use winget, 11 use `uv tool`, 6 use npm, and winget itself is the preinstalled root. 111 packages publish a native ARM64 build. Every package id was matched against winget-pkgs, the npm registry or PyPI on 2026-12-23. No recipe has been install-tested, so `observations` is empty throughout.
+The Windows seed, `Catalog/windows.json`, holds 290 tools and 389 commands chosen for developers, AI coders, IT pros, security and data work on Windows 11. 231 recipes use winget, 32 use `uv tool`, 26 use npm, and winget itself is the preinstalled root. 135 packages publish a native ARM64 build. Every package id was matched against winget-pkgs, the npm registry or PyPI on 2026-12-23. No recipe has been install-tested, so `observations` is empty throughout.
 
 Building the seed tested the resolution rules. Of 266 winget ids written from a model’s recall, 15 did not exist: 3 had moved to another publisher and 12 were dropped. One npm package no longer shipped a command it was assumed to provide. Validation against the index caught every one.
 
@@ -263,18 +263,19 @@ When a plan is ready, ToolFault prints it with a countdown instead of a question
 ```text
 ToolFault: git is not installed.
   Installing Git (winget Git.Git, AllUsers, arm64) in 10s.
-  Press any key to review, Ctrl+C to cancel.
+  Press Enter to install now, any other key to review, Ctrl+C to cancel.
 ```
 
 | What the user does | Result |
 | --- | --- |
 | Nothing for 10 seconds | The install proceeds exactly as if the user had answered Yes |
-| Presses any key | The countdown stops and the standard consent prompt appears, with every option, as though auto-consent were not set |
+| Presses Enter | The install proceeds at once, recorded as explicit consent |
+| Presses any other key | The countdown stops and the standard consent prompt appears, with every option, as though auto-consent were not set |
 | Presses Ctrl+C | The fault is cancelled, the same as answering No |
 
 Rules:
 
-- The interrupting key is discarded, never read as an answer, and the input buffer is flushed before the prompt appears. Type-ahead cannot approve an install.
+- A key other than Enter is discarded, never read as an answer, and the input buffer is flushed before the prompt appears. Type-ahead cannot approve an install.
 - The buffer is also flushed when the countdown starts. Keys typed before the notice was visible are not a response to it.
 - One window covers the whole plan, dependencies included. A dependency discovered during install gets its own window.
 - The window needs a console that can report a keypress. If input is redirected, or the host cannot poll for keys, ToolFault falls back to the standard prompt.

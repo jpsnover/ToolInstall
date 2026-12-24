@@ -35,7 +35,7 @@ Importing the module does not change anything; only `Enable-ToolFault` hooks com
 | --- | --- |
 | Trap | `$ExecutionContext.InvokeCommand.CommandNotFoundAction` returns a shim; no work happens in the handler |
 | Handler | Resolver chain: shipped catalog, learned catalog, package indexes, then an optional LLM whose candidates must be confirmed by an index |
-| Backing store | `Catalog/windows.json`: 200 tools, 269 commands (182 winget, 11 uv, 6 npm) |
+| Backing store | `Catalog/windows.json`: 290 tools, 389 commands (231 winget, 32 uv, 26 npm) |
 | Mapping | Fit by OS, OS version, architecture and scope, then plan `requires` depth-first |
 | Restart | The shim runs the installed binary by absolute path, streaming pipeline input when there is any |
 
@@ -58,7 +58,7 @@ nothing:
 ## Safety
 
 - Nothing installs without consent. Auto-consent (`Set-ToolFaultConfig -AutoConsent CurrentUser`) is a
-  10-second veto window, not unattended mode, and it never applies to LLM-proposed recipes by default.
+  10-second veto window (Enter installs at once, any other key opens the full prompt), not unattended mode, and it never applies to LLM-proposed recipes by default.
 - Faults fire only for commands typed at the prompt, never inside scripts, unless you opt in.
 - Names within edit distance 2 of an existing command are treated as typos and never installed.
 - Only command names and platform facts are ever sent to an LLM resolver; arguments are not.

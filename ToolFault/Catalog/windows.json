@@ -3,7 +3,7 @@
   "os": "windows",
   "osTarget": "Windows 11",
   "generated": "2026-12-23",
-  "description": "ToolFault seed catalog: 200 command-line tools for AI developers and IT pros on Windows 11.",
+  "description": "ToolFault seed catalog: 290 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.",
   "status": {
     "selection": "Curated by judgment. Not ranked by usage data.",
     "packageIds": "Every winget id was matched to a directory in microsoft/winget-pkgs and its latest installer manifest was read on the generated date. npm and PyPI names were confirmed against their registries.",
@@ -13,20 +13,20 @@
     "paths": "path.hints are present only where the location is known; otherwise the engine must discover it."
   },
   "summary": {
-    "tools": 200,
-    "commands": 269,
+    "tools": 290,
+    "commands": 389,
     "byMechanism": {
       "preinstalled": 1,
-      "winget": 182,
-      "uv": 11,
-      "npm": 6
+      "winget": 231,
+      "uv": 32,
+      "npm": 26
     },
     "byCommandsSource": {
-      "curated": 52,
-      "manifest": 142,
+      "curated": 71,
+      "manifest": 213,
       "partial": 6
     },
-    "nativeArm64": 111,
+    "nativeArm64": 135,
     "commandsWithSeveralProviders": {
       "autoruns": [
         "autoruns",
@@ -35,6 +35,10 @@
       "docker": [
         "docker-cli",
         "docker-desktop"
+      ],
+      "handle": [
+        "sysinternals-suite",
+        "handle"
       ],
       "jar": [
         "openjdk",
@@ -67,6 +71,14 @@
       "pslist": [
         "pstools",
         "sysinternals-suite"
+      ],
+      "sigcheck": [
+        "sysinternals-suite",
+        "sigcheck"
+      ],
+      "strings": [
+        "sysinternals-suite",
+        "strings"
       ],
       "tcpview": [
         "sysinternals-suite",
@@ -6826,7 +6838,14 @@
         "pskill",
         "psinfo",
         "psloggedon",
-        "psservice"
+        "psservice",
+        "psfile",
+        "psgetsid",
+        "psloglist",
+        "pspasswd",
+        "psping",
+        "psshutdown",
+        "pssuspend"
       ],
       "commandsSource": "manifest",
       "verify": {
@@ -7982,7 +8001,8 @@
         "sigcheck",
         "handle",
         "strings",
-        "procdump"
+        "procdump",
+        "accesschk"
       ],
       "commandsSource": "manifest",
       "verify": {
@@ -8168,7 +8188,8 @@
       "name": "TCPView",
       "category": "network",
       "commands": [
-        "tcpview"
+        "tcpview",
+        "tcpvcon"
       ],
       "commandsSource": "manifest",
       "verify": {
@@ -9555,6 +9576,3988 @@
           "provenance": {
             "source": "winget-pkgs",
             "manifestVersion": "0.11.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "ast-grep",
+      "name": "ast-grep",
+      "category": "cli",
+      "commands": [
+        "ast-grep",
+        "sg"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "ast-grep"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@ast-grep/cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >= 20.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.51.4",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "litellm",
+      "name": "LiteLLM",
+      "category": "ai",
+      "commands": [
+        "litellm"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "litellm"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "litellm",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "x64",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python <3.16,>=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.115.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "promptfoo",
+      "name": "promptfoo",
+      "category": "ai",
+      "commands": [
+        "promptfoo"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "promptfoo"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "promptfoo",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node ^22.22.2 || ^24.15.0 || >=26",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.128.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "mcp-inspector",
+      "name": "MCP Inspector",
+      "category": "ai",
+      "commands": [
+        "mcp-inspector"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "mcp-inspector"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@modelcontextprotocol/inspector",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node ^22.23.4 || ^24.22.1 || >=26.12.1",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "2.20.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "amp",
+      "name": "Amp",
+      "category": "ai",
+      "commands": [
+        "amp"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "amp"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@ampcode/cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.0.1798041645-g10a51e",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "crush",
+      "name": "Crush",
+      "category": "ai",
+      "commands": [
+        "crush"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "crush"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "charmbracelet.crush",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.1.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "aichat",
+      "name": "AIChat",
+      "category": "ai",
+      "commands": [
+        "aichat"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "aichat"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "sigoden.AIChat",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.30.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code (Alibaba)",
+      "category": "ai",
+      "commands": [
+        "qwen"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "qwen"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@qwen-code/qwen-code",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.31.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "kimi-code",
+      "name": "Kimi Code (Moonshot AI)",
+      "category": "ai",
+      "commands": [
+        "kimi"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "kimi"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@moonshot-ai/kimi-code",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=24.15.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "2.11.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "glm-coding-helper",
+      "name": "GLM Coding Helper (Z.ai)",
+      "category": "ai",
+      "commands": [
+        "chelper",
+        "coding-helper"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "chelper"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@z_ai/coding-helper",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=18.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.2.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "minimax-cli",
+      "name": "MiniMax CLI",
+      "category": "ai",
+      "commands": [
+        "mmx"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "mmx"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "mmx-cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=18",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.0.31",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy Code (Tencent)",
+      "category": "ai",
+      "commands": [
+        "codebuddy",
+        "cbc"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "codebuddy"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@tencent-ai/codebuddy-code",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "2.191.6",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "qoder-cli",
+      "name": "Qoder CLI (Alibaba)",
+      "category": "ai",
+      "commands": [
+        "qoder"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "qoder"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Alibaba.QoderCLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.2.3",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "mimo-code",
+      "name": "MiMo Code (Xiaomi)",
+      "category": "ai",
+      "commands": [
+        "mimo"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "mimo"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@mimo-ai/cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=20.10.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.1.18",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "comate-zulu",
+      "name": "Comate Zulu (Baidu)",
+      "category": "ai",
+      "commands": [
+        "zulu"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "zulu"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@comate/zulu",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=20.10.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.8.4",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "codewhale",
+      "name": "CodeWhale (community DeepSeek agent)",
+      "category": "ai",
+      "commands": [
+        "codewhale",
+        "codew"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "codewhale"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "codewhale",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.10.5",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "reasonix",
+      "name": "Reasonix (community DeepSeek agent)",
+      "category": "ai",
+      "commands": [
+        "reasonix"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "reasonix"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "reasonix",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=18",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "2.61.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "lua",
+      "name": "Lua",
+      "category": "runtime",
+      "commands": [
+        "lua",
+        "luac",
+        "luarocks",
+        "luarocks-admin"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "lua"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "DEVCOM.Lua",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "wix",
+          "minOS": null,
+          "elevation": [
+            "elevatesSelf"
+          ],
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "5.4.6",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "flyctl",
+      "name": "flyctl",
+      "category": "cloud",
+      "commands": [
+        "flyctl"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "flyctl"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Fly-io.flyctl",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.5.41",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "doctl",
+      "name": "doctl (DigitalOcean)",
+      "category": "cloud",
+      "commands": [
+        "doctl"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "doctl"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "DigitalOcean.Doctl",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.20.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel CLI",
+      "category": "cloud",
+      "commands": [
+        "vercel"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "vercel"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "vercel",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >= 22",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "69.10.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify CLI",
+      "category": "cloud",
+      "commands": [
+        "netlify",
+        "ntl"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "netlify"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "netlify-cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22.13.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "27.33.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "wrangler",
+      "name": "Wrangler (Cloudflare)",
+      "category": "cloud",
+      "commands": [
+        "wrangler"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "wrangler"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "wrangler",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22.19.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "4.177.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase CLI",
+      "category": "cloud",
+      "commands": [
+        "supabase"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "supabase"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "supabase",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "3.8.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "grpcurl",
+      "name": "grpcurl",
+      "category": "api",
+      "commands": [
+        "grpcurl"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "grpcurl"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "fullstorydev.grpcurl",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.9.4",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "xh",
+      "name": "xh",
+      "category": "api",
+      "commands": [
+        "xh",
+        "xhs"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "xh"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "ducaale.xh",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.26.3",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "buf",
+      "name": "Buf",
+      "category": "api",
+      "commands": [
+        "buf"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "buf"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "bufbuild.buf",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.76.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "shfmt",
+      "name": "shfmt",
+      "category": "cli",
+      "commands": [
+        "shfmt"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "shfmt"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "mvdan.shfmt",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "3.15.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "hadolint",
+      "name": "hadolint",
+      "category": "containers",
+      "commands": [
+        "hadolint"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "hadolint"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "hadolint.hadolint",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.17.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "semgrep",
+      "name": "Semgrep",
+      "category": "security",
+      "commands": [
+        "semgrep"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "semgrep"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "semgrep",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "x64",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.190.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "tokei",
+      "name": "tokei",
+      "category": "cli",
+      "commands": [
+        "tokei"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "tokei"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "XAMPPRocky.Tokei",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "12.1.2",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "watchexec",
+      "name": "watchexec",
+      "category": "cli",
+      "commands": [
+        "watchexec"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "watchexec"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "watchexec.watchexec",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.9.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "hexyl",
+      "name": "hexyl",
+      "category": "cli",
+      "commands": [
+        "hexyl"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "hexyl"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "sharkdp.hexyl",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.17.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "d2",
+      "name": "D2",
+      "category": "docs",
+      "commands": [
+        "d2"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "d2"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Terrastruct.D2",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [
+            "AllUsers"
+          ],
+          "installerTypes": "wix",
+          "minOS": null,
+          "elevation": [
+            "elevatesSelf"
+          ],
+          "path": {
+            "hints": [
+              "%ProgramFiles%\\D2"
+            ],
+            "persist": "installer"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.12.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "mermaid-cli",
+      "name": "Mermaid CLI",
+      "category": "docs",
+      "commands": [
+        "mmdc"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "mmdc"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@mermaid-js/mermaid-cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22.13.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "12.2.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "sdelete",
+      "name": "SDelete",
+      "category": "sysadmin",
+      "commands": [
+        "sdelete"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "sdelete"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.SDelete",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.06",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "vmmap",
+      "name": "VMMap",
+      "category": "sysadmin",
+      "commands": [
+        "vmmap"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "vmmap"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.VMMap",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "3.4",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "rammap",
+      "name": "RAMMap",
+      "category": "sysadmin",
+      "commands": [
+        "rammap"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "rammap"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.RAMMap",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.64",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "whois",
+      "name": "Whois (Sysinternals)",
+      "category": "network",
+      "commands": [
+        "whois"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "whois"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.Whois",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.21",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "sigcheck",
+      "name": "Sigcheck",
+      "category": "security",
+      "commands": [
+        "sigcheck"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "sigcheck"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.Sigcheck",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.93",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "handle",
+      "name": "Handle",
+      "category": "sysadmin",
+      "commands": [
+        "handle"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "handle"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.Handle",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "5.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "strings",
+      "name": "Strings",
+      "category": "security",
+      "commands": [
+        "strings"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "strings"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.Strings",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.54",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "debugview",
+      "name": "DebugView",
+      "category": "sysadmin",
+      "commands": [
+        "dbgview"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "dbgview"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.DebugView",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "5.02",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "zoomit",
+      "name": "ZoomIt",
+      "category": "sysadmin",
+      "commands": [
+        "zoomit"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "zoomit"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.ZoomIt",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "12.33",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "bginfo",
+      "name": "BGInfo",
+      "category": "sysadmin",
+      "commands": [
+        "bginfo"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "bginfo"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.BGInfo",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "4.34",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "desktops",
+      "name": "Desktops",
+      "category": "sysadmin",
+      "commands": [
+        "desktops"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "desktops"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.Desktops",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.01",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "autologon",
+      "name": "Autologon",
+      "category": "sysadmin",
+      "commands": [
+        "autologon"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "autologon"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Sysinternals.Autologon",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "3.11",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "grype",
+      "name": "Grype",
+      "category": "security",
+      "commands": [
+        "grype"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "grype"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Anchore.Grype",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.124.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "syft",
+      "name": "Syft",
+      "category": "security",
+      "commands": [
+        "syft"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "syft"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Anchore.Syft",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.58.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "opa",
+      "name": "Open Policy Agent",
+      "category": "security",
+      "commands": [
+        "opa"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "opa"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "open-policy-agent.opa",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.23.3",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "tflint",
+      "name": "TFLint",
+      "category": "iac",
+      "commands": [
+        "tflint"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "tflint"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "TerraformLinters.tflint",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.66.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "checkov",
+      "name": "Checkov",
+      "category": "security",
+      "commands": [
+        "checkov"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "checkov"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "checkov",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "3.4.16",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "doggo",
+      "name": "doggo",
+      "category": "network",
+      "commands": [
+        "doggo"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "doggo"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "MrKaran.Doggo",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.5.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "gping",
+      "name": "gping",
+      "category": "network",
+      "commands": [
+        "gping"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "gping"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "orf.gping",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.21.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "exiftool",
+      "name": "ExifTool",
+      "category": "media",
+      "commands": [
+        "exiftool"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "exiftool"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "OliverBetz.ExifTool",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [
+            "CurrentUser",
+            "AllUsers"
+          ],
+          "installerTypes": "inno",
+          "minOS": null,
+          "elevation": [
+            "elevatesSelf"
+          ],
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Programs\\ExifTool",
+              "%ProgramFiles%\\ExifTool"
+            ],
+            "persist": "installer"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "13.70",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "nginx",
+      "name": "nginx",
+      "category": "network",
+      "commands": [
+        "nginx"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "nginx"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "nginxinc.nginx",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.31.11",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "ffuf",
+      "name": "ffuf",
+      "category": "security",
+      "commands": [
+        "ffuf"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "ffuf"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "ffuf.ffuf",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.3.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "amass",
+      "name": "OWASP Amass",
+      "category": "security",
+      "commands": [
+        "amass"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "amass"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "OWASP.Amass",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "4.2.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "yara",
+      "name": "YARA",
+      "category": "security",
+      "commands": [
+        "yara",
+        "yarac"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "yara"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "VirusTotal.YARA",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "4.6.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "yara-x",
+      "name": "YARA-X",
+      "category": "security",
+      "commands": [
+        "yr"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "yr"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "VirusTotal.YARA-X",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.25.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "vt-cli",
+      "name": "VirusTotal CLI",
+      "category": "security",
+      "commands": [
+        "vt"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "vt"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "VirusTotal.vt-cli",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.4.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "osv-scanner",
+      "name": "OSV-Scanner",
+      "category": "security",
+      "commands": [
+        "osv-scanner"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "osv-scanner"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Google.OSVScanner",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.8.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "snyk",
+      "name": "Snyk CLI",
+      "category": "security",
+      "commands": [
+        "snyk"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "snyk"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "snyk",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=12",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.1310.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "x64dbg",
+      "name": "x64dbg",
+      "category": "security",
+      "commands": [
+        "x64dbg",
+        "x32dbg",
+        "x96dbg"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "x64dbg"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "x64dbg.x64dbg",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2026.05.27",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "sqlmap",
+      "name": "sqlmap",
+      "category": "security",
+      "commands": [
+        "sqlmap"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "sqlmap"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "sqlmap",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.10.12",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "bandit",
+      "name": "Bandit",
+      "category": "security",
+      "commands": [
+        "bandit"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "bandit"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "bandit",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.9.4",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "pip-audit",
+      "name": "pip-audit",
+      "category": "security",
+      "commands": [
+        "pip-audit"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "pip-audit"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "pip-audit",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "2.10.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "volatility3",
+      "name": "Volatility 3",
+      "category": "security",
+      "commands": [
+        "vol",
+        "volshell"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "vol"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "volatility3",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.8.0",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "2.28.2",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "detect-secrets",
+      "name": "detect-secrets",
+      "category": "security",
+      "commands": [
+        "detect-secrets"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "detect-secrets"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "detect-secrets",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.5.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "databricks",
+      "name": "Databricks CLI",
+      "category": "data",
+      "commands": [
+        "databricks"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "databricks"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Databricks.DatabricksCLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.33.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "mongodb-tools",
+      "name": "MongoDB Database Tools",
+      "category": "data",
+      "commands": [
+        "mongodump",
+        "mongorestore",
+        "mongoexport",
+        "mongoimport"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "mongodump"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "MongoDB.DatabaseTools",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [
+            "AllUsers"
+          ],
+          "installerTypes": "wix",
+          "minOS": null,
+          "elevation": [
+            "elevatesSelf"
+          ],
+          "path": {
+            "hints": [
+              "%ProgramFiles%\\MongoDB\\Tools\\100\\bin"
+            ],
+            "persist": "installer"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "100.20.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "atlas-cli",
+      "name": "MongoDB Atlas CLI",
+      "category": "data",
+      "commands": [
+        "atlas"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "atlas"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "MongoDB.MongoDBAtlasCLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [
+            "AllUsers"
+          ],
+          "installerTypes": "wix",
+          "minOS": null,
+          "elevation": [
+            "elevatesSelf"
+          ],
+          "path": {
+            "hints": [
+              "%ProgramFiles(x86)%\\MongoDB Atlas CLI"
+            ],
+            "persist": "installer"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.60.3",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "influx-cli",
+      "name": "InfluxDB CLI",
+      "category": "data",
+      "commands": [
+        "influx"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "influx"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "InfluxData.InfluxDB.CLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "2.7.5",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "sqlpackage",
+      "name": "SqlPackage",
+      "category": "data",
+      "commands": [
+        "sqlpackage"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "sqlpackage"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.SqlPackage",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "neutral"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "170.6.60",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "miller",
+      "name": "Miller",
+      "category": "data",
+      "commands": [
+        "mlr"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "mlr"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Miller.Miller",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64",
+            "x86"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "6.25.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "gron",
+      "name": "gron",
+      "category": "data",
+      "commands": [
+        "gron"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "gron"
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "TomHudson.gron",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "arm64",
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": "zip/portable",
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.7.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "fx",
+      "name": "fx",
+      "category": "data",
+      "commands": [
+        "fx"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "fx"
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "fx",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "40.0.2",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "harlequin",
+      "name": "Harlequin",
+      "category": "data",
+      "commands": [
+        "harlequin"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "harlequin"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "harlequin",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "2.18.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "pgcli",
+      "name": "pgcli",
+      "category": "data",
+      "commands": [
+        "pgcli"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "pgcli"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "pgcli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "4.7.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "mycli",
+      "name": "mycli",
+      "category": "data",
+      "commands": [
+        "mycli"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "mycli"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "mycli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "2.34.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "litecli",
+      "name": "litecli",
+      "category": "data",
+      "commands": [
+        "litecli"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "litecli"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "litecli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.9",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.17.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "marimo",
+      "name": "marimo",
+      "category": "data",
+      "commands": [
+        "marimo"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "marimo"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "marimo",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "0.26.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "streamlit",
+      "name": "Streamlit",
+      "category": "data",
+      "commands": [
+        "streamlit"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "streamlit"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "streamlit",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.69.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "csvkit",
+      "name": "csvkit",
+      "category": "data",
+      "commands": [
+        "csvcut",
+        "csvgrep",
+        "csvlook",
+        "csvstat",
+        "csvjoin",
+        "csvsql",
+        "in2csv",
+        "sql2csv"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "csvcut"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "csvkit",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "2.2.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "visidata",
+      "name": "VisiData",
+      "category": "data",
+      "commands": [
+        "vd",
+        "visidata"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "vd"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "visidata",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.8",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "3.5.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "sqlfluff",
+      "name": "SQLFluff",
+      "category": "data",
+      "commands": [
+        "sqlfluff"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "sqlfluff"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "sqlfluff",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "4.6.1",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "snowflake-cli",
+      "name": "Snowflake CLI",
+      "category": "data",
+      "commands": [
+        "snow"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "snow"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "snowflake-cli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "3.36.0",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "dbt",
+      "name": "dbt Core",
+      "category": "data",
+      "commands": [
+        "dbt"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "dbt"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "dbt-core",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python >=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.12.8",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "prefect",
+      "name": "Prefect",
+      "category": "data",
+      "commands": [
+        "prefect"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "prefect"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "prefect",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python <3.16,>=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "3.9.9",
+            "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "dagster-dg",
+      "name": "Dagster dg CLI",
+      "category": "data",
+      "commands": [
+        "dg"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "exists",
+        "command": "dg"
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "dagster-dg-cli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": "any",
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python <3.15,>=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.13.35",
             "checked": "2026-12-23"
           }
         }

@@ -268,7 +268,8 @@ function Find-ToolFaultBinary {
     }
 
     # 3. Before-and-after diff of Windows User and Machine PATH registry values
-    foreach ($d in @($RegistryDiffDirs)) {
+    # An empty diff can arrive as $null, which would otherwise be bound as one empty directory.
+    foreach ($d in @($RegistryDiffDirs | Where-Object { $_ })) {
         $found = Test-ToolFaultExecutableFile -Directory $d -CommandName $CommandName
         if ($found) {
             $discoveredDirs.Add((Split-Path -Parent $found))

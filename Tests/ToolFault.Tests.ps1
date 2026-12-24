@@ -63,17 +63,18 @@ BeforeAll {
 
     # Process runner: an install of Test.* writes the demo binary as a .cmd; anything else "succeeds".
     function New-FakeRunner {
-        param([string]$BinDir, [int]$InstallExit = 0)
+        param([string]$BinDir, [int]$InstallExit = 0, [switch]$InstallsBeforeExit)
         $log = [System.Collections.Generic.List[object]]::new()
         $runner = {
             param($FilePath, $Arguments, $Elevate, $Method)
             $log.Add([pscustomobject]@{ FilePath = $FilePath; Arguments = @($Arguments); Elevate = $Elevate })
             $joined = @($Arguments) -join ' '
             if ($joined -match 'install' -and $joined -match 'Test\.') {
-                if ($InstallExit -ne 0) { return [pscustomobject]@{ ExitCode = $InstallExit; StdOut = ''; StdErr = 'boom'; Elevated = $false } }
+                if ($InstallExit -ne 0 -and -not $InstallsBeforeExit) { return [pscustomobject]@{ ExitCode = $InstallExit; StdOut = ''; StdErr = 'boom'; Elevated = $false } }
                 New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
                 Set-Content -LiteralPath (Join-Path $BinDir 'tfdemo.cmd') -Value "@echo tfdemo-ran %*`r`n@if `"%1`"==`"--version`" echo tfdemo 1.2.3"
                 Set-Content -LiteralPath (Join-Path $BinDir 'tfdemo2.cmd') -Value '@echo tfdemo2-ran %*'
+                if ($InstallExit -ne 0) { return [pscustomobject]@{ ExitCode = $InstallExit; StdOut = ''; StdErr = ''; Elevated = $false } }
             }
             return [pscustomobject]@{ ExitCode = 0; StdOut = 'tfdemo 1.2.3'; StdErr = ''; Elevated = [bool]$Elevate }
         }.GetNewClosure()
@@ -117,19 +118,19 @@ Describe 'Shipped Windows catalog' {
     It 'is the data file' {
         ($cat | ConvertTo-Json -Depth 20) | Should -BeExactly ($data | ConvertTo-Json -Depth 20)
     }
-    It 'holds 200 tools and 269 commands' {
-        $cat.tools.Count | Should -Be 200
-        ($cat.tools.commands | Sort-Object -Unique).Count | Should -Be 269
+    It 'holds 290 tools and 389 commands' {
+        $cat.tools.Count | Should -Be 290
+        ($cat.tools.commands | Sort-Object -Unique).Count | Should -Be 389
     }
     It 'has the mechanism mix the spec states' {
         $mech = $cat.tools.recipes | Group-Object mechanism -AsHashTable
-        $mech['winget'].Count | Should -Be 182
-        $mech['uv'].Count | Should -Be 11
-        $mech['npm'].Count | Should -Be 6
+        $mech['winget'].Count | Should -Be 231
+        $mech['uv'].Count | Should -Be 32
+        $mech['npm'].Count | Should -Be 26
         $mech['preinstalled'].Count | Should -Be 1
     }
     It 'has unique tool ids and a well-formed recipe for every tool' {
-        ($cat.tools.id | Sort-Object -Unique).Count | Should -Be 200
+        ($cat.tools.id | Sort-Object -Unique).Count | Should -Be 290
         foreach ($t in $cat.tools) {
             $t.commands.Count | Should -BeGreaterThan 0 -Because $t.id
             $t.commandsSource | Should -BeIn @('manifest', 'partial', 'curated') -Because $t.id
@@ -356,6 +357,17 @@ Describe 'Consent' {
             $C.State.Prompts.Count | Should -Be 1
         }
     }
+    It 'Enter during the window approves at once, as explicit consent' {
+        $c = New-FakeConsole -Keys @((New-Key Enter ([char]13)))
+        InModuleScope ToolFault -Parameters @{ C = $c; P = $plan; Cfg = $cfgAuto } {
+            $script:ConsoleAdapter = $C
+            $r = Request-ToolFaultConsent -Plan $P -Config $Cfg
+            $r.Approved | Should -BeTrue
+            $r.ConsentMode | Should -Be 'Explicit'
+            $C.State.Slept | Should -BeLessThan 10000
+            $C.State.Prompts.Count | Should -Be 0
+        }
+    }
     It 'Ctrl+C during the window cancels' {
         $c = New-FakeConsole -Keys @((New-Key C ([char]3) $true))
         InModuleScope ToolFault -Parameters @{ C = $c; P = $plan; Cfg = $cfgAuto } {
@@ -437,11 +449,91 @@ Describe 'Fault path end to end' {
     }
 
     It 'records a failed install and does not offer the recipe again on this platform' {
+        Set-DemoLearnedCatalog -BinDir $bin -Scopes @('CurrentUser')
         $failing = New-FakeRunner -BinDir $bin -InstallExit 1603
         $c = New-FakeConsole -Answers @('y')
         InModuleScope ToolFault -Parameters @{ C = $c; R = $failing.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
         { Invoke-ToolFault -Name tfdemo -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
         (Resolve-ToolFault -Name tfdemo).CanProceed | Should -BeFalse
+
+        $again = New-FakeConsole
+        InModuleScope ToolFault -Parameters @{ C = $again } { $script:ConsoleAdapter = $C }
+        { Invoke-ToolFault -Name tfdemo } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+        ($again.State.Output -join "`n") | Should -Match 'failed here on .*exit code 1603'
+    }
+
+    It 'treats a winget abort as success when the tool was installed and passes its check' {
+        $aborted = New-FakeRunner -BinDir $bin -InstallExit -2147467260 -InstallsBeforeExit
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $aborted.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        $r = Invoke-ToolFault -Name tfdemo -WarningAction SilentlyContinue
+        $r.Path | Should -BeLike '*tfdemo.cmd'
+        ($env:PATH -split [IO.Path]::PathSeparator) | Should -Contain $bin
+        (@(Get-ToolFaultHistory) | Select-Object -Last 1).result | Should -Be 'Ok'
+    }
+
+    It 'still fails a winget abort when the tool is not there' {
+        $aborted = New-FakeRunner -BinDir $bin -InstallExit -2147467260
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $aborted.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        { Invoke-ToolFault -Name tfdemo -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+    }
+
+    It 'asks winget for a machine install of a portable package in AllUsers scope' {
+        InModuleScope ToolFault {
+            $recipe = [pscustomobject]@{ mechanism = 'winget'; package = 'Test.Portable'; source = 'winget'; scopes = @(); installerTypes = @('zip/portable') }
+            ((Get-ToolFaultInstallCommandSpec -Recipe $recipe -Scope AllUsers -Arch arm64).Arguments -join ' ') | Should -Match '--scope machine'
+            ((Get-ToolFaultInstallCommandSpec -Recipe $recipe -Scope CurrentUser -Arch arm64).Arguments -join ' ') | Should -Not -Match '--scope'
+            $recipe.installerTypes = @('wix', 'zip/portable')
+            ((Get-ToolFaultInstallCommandSpec -Recipe $recipe -Scope AllUsers -Arch arm64).Arguments -join ' ') | Should -Not -Match '--scope'
+        }
+    }
+
+    It 'asks for a machine install of every Sysinternals package in the shipped catalog' {
+        $catalog = Get-Content (Join-Path $RepoRoot 'ToolFault/Catalog/windows.json') -Raw | ConvertFrom-Json
+        $recipes = @($catalog.tools.recipes | Where-Object { $_.package -like 'Microsoft.Sysinternals.*' })
+        $recipes.Count | Should -BeGreaterThan 0
+        foreach ($recipe in $recipes) {
+            $argLine = InModuleScope ToolFault -Parameters @{ R = $recipe } { (Get-ToolFaultInstallCommandSpec -Recipe $R -Scope AllUsers -Arch x64).Arguments -join ' ' }
+            $argLine | Should -Match '--scope machine' -Because $recipe.package
+        }
+    }
+
+    It 'does not hold winget refusing a per-user install from an administrator terminal against the recipe' {
+        $refused = New-FakeRunner -BinDir $bin -InstallExit -1978335107
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $refused.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        { Invoke-ToolFault -Name tfdemo -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+        (Resolve-ToolFault -Name tfdemo).CanProceed | Should -BeTrue
+    }
+
+    It 'does not hold a stale winget checksum against the recipe, and says what happened' {
+        $stale = New-FakeRunner -BinDir $bin -InstallExit -1978335215
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $stale.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        { Invoke-ToolFault -Name tfdemo -WarningVariable w -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+        (Resolve-ToolFault -Name tfdemo).CanProceed | Should -BeTrue
+        (@(Get-ToolFaultHistory) | Select-Object -Last 1).error | Should -Match 'checksum'
+    }
+
+    It 'remembers a provider choice only when its install succeeds' {
+        $alt = [ordered]@{
+            id = 'tfalt'; name = 'TF Alt'; category = 'test'; commands = @('tfdemo'); commandsSource = 'curated'
+            verify = @{ type = 'exists' }
+            recipes = @(@{ mechanism = 'winget'; package = 'Test.TfAlt'; source = 'winget'; requires = @(); arch = @('any'); scopes = @('CurrentUser', 'AllUsers'); minOS = $null; path = @{ hints = @($bin); persist = 'installer' } })
+            observations = @()
+        }
+        Set-DemoLearnedCatalog -BinDir $bin -ExtraTools @($alt)
+        $stale = New-FakeRunner -BinDir $bin -InstallExit -1978335215
+        $c = New-FakeConsole -Answers @('1', 'y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $stale.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        { Invoke-ToolFault -Name tfdemo -WarningAction SilentlyContinue } | Should -Throw
+        (Resolve-ToolFault -Name tfdemo).IsAmbiguous | Should -BeTrue
+
+        $c = New-FakeConsole -Answers @('1', 'y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $fake.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        $null = Invoke-ToolFault -Name tfdemo
+        (Resolve-ToolFault -Name tfdemo).IsAmbiguous | Should -BeFalse
     }
 
     It '"Never" adds the command to NeverFault' {
