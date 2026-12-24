@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolFault.psm1'
-    ModuleVersion     = '0.1.0'
+    ModuleVersion     = '0.1.1'
     GUID              = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f8a7b6c5d'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -76,7 +76,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolFault', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.1.0: first release. Missing commands become a plan, a consent prompt, an install and a resume, from a 200-tool Windows catalog. Post-install setup for identity, sign-in, shell init and services. No recipe is install-tested yet.'
+            ReleaseNotes = '0.1.1: progress for installs (ToolFault''s own bar for every step; winget draws its real download bar at an interactive console), about half the startup time (no native code compiled at import, faster catalog indexing, single-file module), sign-in hints on later runs, standard-user warnings, and sign-in setup for 11 more tools.'
         }
     }
 }

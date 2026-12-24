@@ -170,7 +170,11 @@ function Invoke-ToolFault {
         $stepResults = [System.Collections.Generic.List[psobject]]::new()
         $batchTools = @{}
 
+        $stepCount = @($plan.Steps).Count
+        $stepIndex = 0
+        $activity = "ToolFault: installing $(@($plan.RequestedCommands) -join ', ')"
         foreach ($step in @($plan.Steps)) {
+            $stepIndex++
             $beforeSnap = Get-ToolFaultRegistryPathSnapshot
             $installRes = $null
             $retried = $false
@@ -184,7 +188,15 @@ function Invoke-ToolFault {
                 } else {
                     # Explicitly resolve mechanism executable before running (may have been installed in an earlier step!)
                     $cmdSpec = Get-ToolFaultInstallCommandSpec -Recipe $step.Recipe -Scope $step.Scope -Arch $step.Arch -Platform $plat
-                    $installRes = Invoke-ToolFaultProcess -FilePath $cmdSpec.FilePath -Arguments $cmdSpec.Arguments -Elevate:($cmdSpec.NeedsElevatedCaller) -ElevationMethod $cmdSpec.ElevationMethod
+                    $stepLabel = "[$stepIndex/$stepCount] $($step.ToolName) ($($step.Mechanism) $($step.Package))"
+                    $progress = @{ Activity = $activity; Status = $stepLabel; Percent = [int](100 * ($stepIndex - 1) / [Math]::Max(1, $stepCount)) }
+                    # winget draws a real download bar when it has the terminal; everything else gets ToolFault's bar.
+                    $passthrough = ($step.Mechanism -eq 'winget') -and -not $cmdSpec.NeedsElevatedCaller -and (Test-ToolFaultInstallPassthrough)
+                    if ($passthrough) {
+                        $adapter = Get-ToolFaultConsoleAdapter
+                        & $adapter.WriteLine "ToolFault: $stepLabel"
+                    }
+                    $installRes = Invoke-ToolFaultProcess -FilePath $cmdSpec.FilePath -Arguments $cmdSpec.Arguments -Elevate:($cmdSpec.NeedsElevatedCaller) -ElevationMethod $cmdSpec.ElevationMethod -Progress $progress -Passthrough:$passthrough
                     $commandsRun.Add([ordered]@{ command = $cmdSpec.FilePath; args = @($cmdSpec.Arguments); exitCode = $installRes.ExitCode; elevated = $installRes.Elevated })
                 }
 

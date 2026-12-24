@@ -1134,7 +1134,7 @@ Describe 'Standard users and elevation' {
         }
     }
     It 'reports this session as Elevated, Limited, Standard or Unknown' {
-        InModuleScope ToolFault { (Get-ToolFaultPlatformInfo).ElevationType } | Should -BeIn @('Elevated', 'Limited', 'Standard', 'Unknown')
+        InModuleScope ToolFault { Get-ToolFaultElevationType } | Should -BeIn @('Elevated', 'Limited', 'Standard', 'Unknown')
     }
     It 'warns a standard user up front that a machine-wide install needs an administrator' {
         $plan = & $planFor 'Standard' 'git' 'AllUsers'
@@ -1181,5 +1181,99 @@ Describe 'Standard users and elevation' {
                 $null = Get-ToolFaultPlatformInfo -Refresh
             }
         }
+    }
+}
+
+Describe 'Install progress' {
+    BeforeAll {
+        $script:progDir = Join-Path $env:TOOLFAULT_DATA_DIR 'progress'
+        New-Item -ItemType Directory $progDir -Force | Out-Null
+        $script:slow = Join-Path $progDir 'slow.cmd'
+        # Prints a line, waits about a second, prints more, writes to stderr, exits 3.
+        Set-Content $slow -Value @('@echo off', 'echo Downloading https://example.invalid/pkg.zip', 'ping -n 2 127.0.0.1 >nul', 'echo Installing step two', 'echo careful 1>&2', 'exit /b 3')
+    }
+
+    It 'cleans a package manager line for the bar' {
+        InModuleScope ToolFault {
+            Format-ToolFaultProgressLine -Line "`e[32m  Successfully verified installer hash`e[0m" | Should -Be 'Successfully verified installer hash'
+            Format-ToolFaultProgressLine -Line ' - ' | Should -BeNullOrEmpty
+            Format-ToolFaultProgressLine -Line '\' | Should -BeNullOrEmpty
+            (Format-ToolFaultProgressLine -Line ('x' * 200)).Length | Should -Be 90
+        }
+    }
+
+    It 'updates the bar with the latest line while the install runs, and keeps all output' {
+        Mock -ModuleName ToolFault Write-Progress { }
+        InModuleScope ToolFault -Parameters @{ F = $slow } {
+            $r = Invoke-ToolFaultProcess -FilePath $F -Progress @{ Activity = 'ToolFault: installing demo'; Status = '[1/2] Demo (winget Demo.Pkg)'; Percent = 0 }
+            $r.ExitCode | Should -Be 3
+            $r.StdOut | Should -Match 'Downloading https://example.invalid/pkg.zip'
+            $r.StdOut | Should -Match 'Installing step two'
+            $r.StdErr | Should -Match 'careful'
+        }
+        Should -Invoke -ModuleName ToolFault Write-Progress -ParameterFilter { $Status -match '^\[1/2\] Demo \(winget Demo\.Pkg\) 0:0\d - Downloading https://example\.invalid/pkg\.zip' }
+        Should -Invoke -ModuleName ToolFault Write-Progress -ParameterFilter { $Completed }
+    }
+
+    It 'streams an elevated step''s output to the bar' -Skip:(-not $hostProtected) {
+        Mock -ModuleName ToolFault Write-Progress { }
+        InModuleScope ToolFault -Parameters @{ F = $slow } {
+            $script:ElevatedStartOverride = { param($f, $a, $h) Start-Process -FilePath $f -ArgumentList $a -WindowStyle Hidden -PassThru }
+            try {
+                $r = Invoke-ToolFaultElevatedCaptured -FilePath (Join-Path $env:windir 'System32\cmd.exe') -Arguments @('/c', $F) -Progress @{ Activity = 'ToolFault: installing demo'; Status = '[1/1] Demo'; Percent = 0 }
+                $r.ExitCode | Should -Be 3
+                $r.StdOut | Should -Match 'Installing step two'
+                $r.StdErr | Should -Match 'careful'
+            } finally { $script:ElevatedStartOverride = $null }
+        }
+        Should -Invoke -ModuleName ToolFault Write-Progress -ParameterFilter { $Status -match 'Downloading https://example\.invalid' }
+    }
+
+    It 'passthrough leaves stdout on the terminal and still keeps stderr' {
+        InModuleScope ToolFault -Parameters @{ F = $slow } {
+            $r = Invoke-ToolFaultProcess -FilePath $F -Passthrough 2>$null
+            $r.ExitCode | Should -Be 3
+            $r.StdOut | Should -BeNullOrEmpty
+            $r.StdErr | Should -Match 'careful'
+        }
+    }
+
+    It 'gives winget the terminal at an interactive console, with a step header, and captures otherwise' {
+        $bin = Join-Path $env:TOOLFAULT_DATA_DIR 'bin-progress'
+        Set-DemoLearnedCatalog -BinDir $bin
+        $fake = New-FakeRunner -BinDir $bin
+        $seen = [System.Collections.Generic.List[bool]]::new()
+        $runner = { param($f, $a, $e, $m, $p) if ("$a" -match 'install') { $seen.Add($p) }; & $fake.Runner $f $a $e $m }.GetNewClosure()
+        foreach ($mode in $true, $false) {
+            $c = New-FakeConsole -Answers @('y')
+            InModuleScope ToolFault -Parameters @{ C = $c; R = $runner; M = $mode } {
+                $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R
+                $script:InstalledCommandOverride = { param($cm, $t) $null }; $script:InstallPassthroughOverride = $M
+            }
+            try {
+                $null = Invoke-ToolFault -Name tfdemo
+                $header = @($c.State.Output | Where-Object { $_ -match '^ToolFault: \[1/1\] TF Demo \(winget Test\.TfDemo\)$' }).Count
+                $header | Should -Be ([int]$mode)
+            } finally {
+                InModuleScope ToolFault { $script:ProcessRunnerOverride = $null; $script:InstalledCommandOverride = $null; $script:InstallPassthroughOverride = $null; $script:ConsoleAdapter = $null }
+            }
+            Remove-Item (Join-Path $bin 'tfdemo.cmd') -ErrorAction SilentlyContinue
+            Set-DemoLearnedCatalog -BinDir $bin
+        }
+        @($seen) | Should -Be @($true, $false)
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -ErrorAction SilentlyContinue
+        InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+    }
+}
+
+Describe 'Release build' {
+    It 'inlines every script into one module that exports the same commands' {
+        $out = Join-Path $env:TOOLFAULT_DATA_DIR 'build\ToolFault'
+        & (Join-Path $RepoRoot 'Scripts/Build-Module.ps1') -OutputPath $out 6>$null
+        Test-Path (Join-Path $out 'Private') | Should -BeFalse
+        Test-Path (Join-Path $out 'Catalog/windows.setup.json') | Should -BeTrue
+        $built = pwsh -NoProfile -NonInteractive -Command "`$env:TOOLFAULT_DATA_DIR = '$($env:TOOLFAULT_DATA_DIR)\build-data'; Import-Module '$out\ToolFault.psd1'; (Get-Command -Module ToolFault).Name | Sort-Object; (Get-ToolFaultRecipe -Command git).setup[0].id"
+        $expected = @((Get-Command -Module ToolFault).Name | Sort-Object) + 'git.identity'
+        $built | Should -Be $expected
     }
 }

@@ -182,6 +182,13 @@ function Read-ToolFaultCatalogFile {
     }
 }
 
+function Set-ToolFaultNoteProperty {
+    param($Object, [string]$Name, $Value)
+    $existing = $Object.PSObject.Properties[$Name]
+    if ($null -ne $existing) { $existing.Value = $Value }
+    else { $Object.PSObject.Properties.Add([psnoteproperty]::new($Name, $Value)) }
+}
+
 function Initialize-ToolFaultCatalogIndex {
     param(
         [string]$OS,
@@ -213,14 +220,11 @@ function Initialize-ToolFaultCatalogIndex {
 
     if ($null -ne $shippedData -and $null -ne $shippedData.tools) {
         foreach ($t in @($shippedData.tools)) {
-            $clone = ($t | ConvertTo-Json -Depth 15 | ConvertFrom-Json)
-            $clone | Add-Member -NotePropertyName 'CatalogLayer' -NotePropertyValue 'Shipped' -Force
-            foreach ($r in @($clone.recipes)) {
-                $r | Add-Member -NotePropertyName 'CatalogLayer' -NotePropertyValue 'Shipped' -Force
-            }
-            if ($null -eq $clone.observations) {
-                $clone | Add-Member -NotePropertyName 'observations' -NotePropertyValue @() -Force
-            }
+            $clone = $t   # freshly parsed from the file; no clone needed
+            # Direct property adds: Add-Member costs about 0.3 ms a call, and this loop makes several hundred.
+            Set-ToolFaultNoteProperty -Object $clone -Name 'CatalogLayer' -Value 'Shipped'
+            foreach ($r in @($clone.recipes)) { Set-ToolFaultNoteProperty -Object $r -Name 'CatalogLayer' -Value 'Shipped' }
+            if ($null -eq $clone.observations) { Set-ToolFaultNoteProperty -Object $clone -Name 'observations' -Value @() }
             $shippedTools.Add($clone)
             $mergedById[$clone.id] = $clone
         }
@@ -233,7 +237,7 @@ function Initialize-ToolFaultCatalogIndex {
             $setupData = Get-Content -LiteralPath $setupPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
             foreach ($prop in $setupData.setup.PSObject.Properties) {
                 if ($mergedById.ContainsKey($prop.Name)) {
-                    $mergedById[$prop.Name] | Add-Member -NotePropertyName 'setup' -NotePropertyValue @($prop.Value) -Force
+                    Set-ToolFaultNoteProperty -Object $mergedById[$prop.Name] -Name 'setup' -Value @($prop.Value)
                 }
             }
         } catch {
@@ -249,7 +253,7 @@ function Initialize-ToolFaultCatalogIndex {
         }
         if ($null -ne $learnedData.tools) {
             foreach ($lt in @($learnedData.tools)) {
-                $lClone = ($lt | ConvertTo-Json -Depth 15 | ConvertFrom-Json)
+                $lClone = $lt   # freshly parsed from the file; no clone needed
                 $lClone | Add-Member -NotePropertyName 'CatalogLayer' -NotePropertyValue 'Learned' -Force
                 foreach ($r in @($lClone.recipes)) {
                     $r | Add-Member -NotePropertyName 'CatalogLayer' -NotePropertyValue 'Learned' -Force

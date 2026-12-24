@@ -413,7 +413,7 @@ function Invoke-ToolFaultSetupStep {
         return (& $result 'pending' 'Needs a person at the terminal.')
     }
 
-    if ($machine -and (Get-ToolFaultPlatformInfo).ElevationType -eq 'Standard') {
+    if ($machine -and (Get-ToolFaultElevationType) -eq 'Standard') {
         if (-not (Test-ToolFaultInteractive)) {
             Set-ToolFaultSetupState -ToolId $Tool.id -StepId $id -Status 'pending'
             return (& $result 'pending' 'Needs an administrator, and no person is present.')

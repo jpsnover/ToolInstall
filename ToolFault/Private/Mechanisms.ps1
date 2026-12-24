@@ -90,7 +90,11 @@ function New-ToolFaultElevatedChildCommand {
     $child = @'
 $ErrorActionPreference = 'Stop'
 $spec = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__SPEC__')) | ConvertFrom-Json
-$code = -1; $out = ''; $err = ''
+$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', [string]$spec.Pipe, [IO.Pipes.PipeDirection]::Out)
+$w = $null
+try { $pipe.Connect(10000); $w = [IO.StreamWriter]::new($pipe); $w.AutoFlush = $true } catch { $w = $null }
+function Send($o) { if ($null -ne $w) { try { $w.WriteLine(($o | ConvertTo-Json -Compress)) } catch { } } }
+$code = -1
 try {
     $psi = [Diagnostics.ProcessStartInfo]::new([string]$spec.FilePath)
     foreach ($a in @($spec.Arguments | Where-Object { $null -ne $_ })) { $psi.ArgumentList.Add([string]$a) }
@@ -99,21 +103,27 @@ try {
     $psi.RedirectStandardError = $true
     $psi.CreateNoWindow = $true
     $p = [Diagnostics.Process]::Start($psi)
-    $errTask = $p.StandardError.ReadToEndAsync()
-    $out = $p.StandardOutput.ReadToEnd()
+    $readers = @{ o = $p.StandardOutput; e = $p.StandardError }
+    $tasks = @{ o = $readers.o.ReadLineAsync(); e = $readers.e.ReadLineAsync() }
+    while ($tasks.Count -gt 0) {
+        $null = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($tasks.Values), 500)
+        foreach ($k in @($tasks.Keys)) {
+            while ($tasks.ContainsKey($k) -and $tasks[$k].IsCompleted) {
+                $line = $tasks[$k].Result
+                if ($null -eq $line) { $tasks.Remove($k); break }
+                Send @{ s = $k; l = $line }
+                $tasks[$k] = $readers[$k].ReadLineAsync()
+            }
+        }
+    }
     $p.WaitForExit()
-    $err = $errTask.Result
     $code = $p.ExitCode
 } catch {
-    $err = $_.Exception.Message
+    Send @{ s = 'e'; l = $_.Exception.Message }
 }
-$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', [string]$spec.Pipe, [IO.Pipes.PipeDirection]::Out)
-try {
-    $pipe.Connect(10000)
-    $w = [IO.StreamWriter]::new($pipe)
-    $w.Write((@{ ExitCode = $code; StdOut = $out; StdErr = $err } | ConvertTo-Json -Compress))
-    $w.Flush()
-} catch { } finally { $pipe.Dispose() }
+Send @{ exit = $code }
+if ($null -ne $w) { $w.Dispose() }
+$pipe.Dispose()
 exit $code
 '@
     $child = $child.Replace('__SPEC__', $specB64)
@@ -147,12 +157,74 @@ function Test-ToolFaultUacCancel {
     return $false
 }
 
+function Format-ToolFaultProgressLine {
+    # A package manager's output line, made fit for a progress bar: no escape sequences, no control
+    # characters, no spinner frames, at most 90 characters.
+    param([string]$Line)
+    if ([string]::IsNullOrWhiteSpace($Line)) { return $null }
+    $clean = [regex]::Replace($Line, '\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07', '')
+    $clean = [regex]::Replace($clean, '[\x00-\x1f\x7f]', ' ').Trim()
+    if ($clean.Length -lt 3 -or $clean -match '^[\-\\|/\s]+$') { return $null }
+    if ($clean.Length -gt 90) { $clean = $clean.Substring(0, 87) + '...' }
+    return $clean
+}
+
+function Write-ToolFaultInstallProgress {
+    # One progress record for an install step: '[2/3] TypeScript (npm typescript) 0:12 - <latest line>'.
+    param([hashtable]$Progress, [string]$Line, [TimeSpan]$Elapsed, [switch]$Completed)
+    if ($null -eq $Progress -or [string]::IsNullOrWhiteSpace($Progress.Activity)) { return }
+    $id = if ($Progress.Id) { [int]$Progress.Id } else { 7171 }
+    if ($Completed) {
+        Write-Progress -Id $id -Activity $Progress.Activity -Completed
+        return
+    }
+    $time = '{0}:{1:00}' -f [int][Math]::Floor($Elapsed.TotalMinutes), $Elapsed.Seconds
+    $status = "$($Progress.Status) $time"
+    if ($Line) { $status += " - $Line" }
+    $percent = if ($null -ne $Progress.Percent) { [int]$Progress.Percent } else { -1 }
+    Write-Progress -Id $id -Activity $Progress.Activity -Status $status -PercentComplete $percent
+}
+
+function Receive-ToolFaultProcessOutput {
+    # Reads a started process's stdout and stderr as lines arrive, keeps all of it, and updates the progress
+    # bar with the latest line about four times a second. Returns @{ StdOut; StdErr } after the process exits.
+    param([Parameter(Mandatory)][System.Diagnostics.Process]$Process, [hashtable]$Progress)
+
+    $buffers = @{ o = [System.Text.StringBuilder]::new(); e = [System.Text.StringBuilder]::new() }
+    $readers = @{ o = $Process.StandardOutput; e = $Process.StandardError }
+    $tasks = @{ o = $readers.o.ReadLineAsync(); e = $readers.e.ReadLineAsync() }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $last = $null
+    $nextUpdate = 0
+    while ($tasks.Count -gt 0) {
+        $null = [System.Threading.Tasks.Task]::WaitAny([System.Threading.Tasks.Task[]]@($tasks.Values), 250)
+        foreach ($k in @($tasks.Keys)) {
+            while ($tasks.ContainsKey($k) -and $tasks[$k].IsCompleted) {
+                $line = $tasks[$k].Result
+                if ($null -eq $line) { $tasks.Remove($k); break }
+                $null = $buffers[$k].AppendLine($line)
+                $shown = Format-ToolFaultProgressLine -Line $line
+                if ($shown) { $last = $shown }
+                $tasks[$k] = $readers[$k].ReadLineAsync()
+            }
+        }
+        if ($null -ne $Progress -and $sw.ElapsedMilliseconds -ge $nextUpdate) {
+            Write-ToolFaultInstallProgress -Progress $Progress -Line $last -Elapsed $sw.Elapsed
+            $nextUpdate = $sw.ElapsedMilliseconds + 250
+        }
+    }
+    $Process.WaitForExit()
+    if ($null -ne $Progress) { Write-ToolFaultInstallProgress -Progress $Progress -Completed }
+    return [pscustomobject]@{ StdOut = $buffers.o.ToString(); StdErr = $buffers.e.ToString() }
+}
+
 function Invoke-ToolFaultElevatedCaptured {
     # Runs one command elevated through UAC and captures its exit code and output via a named pipe.
     # Returns $null when this PowerShell cannot be used as the elevated host (it is not in a protected folder).
     param(
         [Parameter(Mandatory)][string]$FilePath,
-        [string[]]$Arguments = @()
+        [string[]]$Arguments = @(),
+        [hashtable]$Progress
     )
 
     $hostExe = [Environment]::ProcessPath
@@ -177,20 +249,42 @@ function Invoke-ToolFaultElevatedCaptured {
         # The child connects just before it exits; give a finished child a moment to reach the pipe.
         if (-not $connect.IsCompleted) { $null = $connect.Wait(2000) }
 
-        $payload = $null
+        # The child streams one JSON line per output line ({s, l}) and a final {exit}.
+        $out = [System.Text.StringBuilder]::new(); $err = [System.Text.StringBuilder]::new()
+        $exitCode = $null; $last = $null
+        $sw = [System.Diagnostics.Stopwatch]::StartNew(); $nextUpdate = 0
         if ($connect.IsCompleted -and -not $connect.IsFaulted) {
             $reader = [System.IO.StreamReader]::new($server)
-            $text = $reader.ReadToEnd()
-            if (-not [string]::IsNullOrWhiteSpace($text)) {
-                try { $payload = $text | ConvertFrom-Json -ErrorAction Stop } catch { $payload = $null }
+            $task = $reader.ReadLineAsync()
+            while ($true) {
+                if ($task.Wait(250)) {
+                    $line = $task.Result
+                    if ($null -eq $line) { break }
+                    try { $msg = $line | ConvertFrom-Json -ErrorAction Stop } catch { $msg = $null }
+                    if ($null -ne $msg) {
+                        if ($null -ne $msg.PSObject.Properties['exit']) { $exitCode = [int]$msg.exit }
+                        elseif ($msg.s -eq 'o') { $null = $out.AppendLine([string]$msg.l) }
+                        else { $null = $err.AppendLine([string]$msg.l) }
+                        if ($null -ne $msg.PSObject.Properties['l']) {
+                            $shown = Format-ToolFaultProgressLine -Line ([string]$msg.l)
+                            if ($shown) { $last = $shown }
+                        }
+                    }
+                    $task = $reader.ReadLineAsync()
+                }
+                if ($null -ne $Progress -and $sw.ElapsedMilliseconds -ge $nextUpdate) {
+                    Write-ToolFaultInstallProgress -Progress $Progress -Line $last -Elapsed $sw.Elapsed
+                    $nextUpdate = $sw.ElapsedMilliseconds + 250
+                }
             }
         }
         $proc.WaitForExit()
+        if ($null -ne $Progress) { Write-ToolFaultInstallProgress -Progress $Progress -Completed }
 
-        if ($null -ne $payload) {
-            return [pscustomobject]@{ ExitCode = [int]$payload.ExitCode; StdOut = [string]$payload.StdOut; StdErr = [string]$payload.StdErr; Elevated = $true; Cancelled = $false }
+        if ($null -ne $exitCode) {
+            return [pscustomobject]@{ ExitCode = $exitCode; StdOut = $out.ToString(); StdErr = $err.ToString(); Elevated = $true; Cancelled = $false }
         }
-        return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = ''; StdErr = 'Elevated step returned no output.'; Elevated = $true; Cancelled = $false }
+        return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = $out.ToString(); StdErr = 'Elevated step returned no output.'; Elevated = $true; Cancelled = $false }
     } finally {
         $server.Dispose()
     }
@@ -440,12 +534,14 @@ function Invoke-ToolFaultProcess {
         [Parameter(Mandatory)][string]$FilePath,
         [string[]]$Arguments = @(),
         [switch]$Elevate,
-        [string]$ElevationMethod = 'none'
+        [string]$ElevationMethod = 'none',
+        [hashtable]$Progress,
+        [switch]$Passthrough
     )
 
     # Injectable hook for unit/integration testing without hitting real package managers
     if ($null -ne $script:ProcessRunnerOverride) {
-        return (& $script:ProcessRunnerOverride $FilePath $Arguments ([bool]$Elevate) $ElevationMethod)
+        return (& $script:ProcessRunnerOverride $FilePath $Arguments ([bool]$Elevate) $ElevationMethod ([bool]$Passthrough))
     }
 
     $plat = Get-ToolFaultPlatformInfo
@@ -474,14 +570,12 @@ function Invoke-ToolFaultProcess {
                 $psi.RedirectStandardOutput = $true
                 $psi.RedirectStandardError = $true
                 $proc = [System.Diagnostics.Process]::Start($psi)
-                $errTask = $proc.StandardError.ReadToEndAsync()
-                $stdout = $proc.StandardOutput.ReadToEnd()
-                $proc.WaitForExit()
-                return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = $stdout; StdErr = $errTask.Result; Elevated = $true; Cancelled = $false }
+                $got = Receive-ToolFaultProcessOutput -Process $proc -Progress $Progress
+                return [pscustomobject]@{ ExitCode = $proc.ExitCode; StdOut = $got.StdOut; StdErr = $got.StdErr; Elevated = $true; Cancelled = $false }
             }
 
             # Windows UAC: run only the exact package manager command, with output captured over a pipe.
-            $captured = Invoke-ToolFaultElevatedCaptured -FilePath $target -Arguments $Arguments
+            $captured = Invoke-ToolFaultElevatedCaptured -FilePath $target -Arguments $Arguments -Progress $Progress
             if ($null -ne $captured) { return $captured }
 
             # Fallback when this PowerShell cannot host the elevated child: run the command itself, exit code only.
@@ -496,6 +590,17 @@ function Invoke-ToolFaultProcess {
         }
     }
 
+    # Passthrough: the package manager keeps the terminal for stdout, so it draws its own progress bar.
+    # stderr is still teed and kept, for missing-dependency detection.
+    if ($Passthrough) {
+        try {
+            $tee = Invoke-ToolFaultTeeProcess -FilePath $FilePath -Arguments $Arguments
+            return [pscustomobject]@{ ExitCode = $tee.ExitCode; StdOut = ''; StdErr = $tee.StdErrTail; Elevated = $plat.IsElevated }
+        } catch {
+            return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = $_.Exception.Message; Elevated = $false }
+        }
+    }
+
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $FilePath
     foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
@@ -506,13 +611,11 @@ function Invoke-ToolFaultProcess {
 
     try {
         $proc = [System.Diagnostics.Process]::Start($psi)
-        $stdout = $proc.StandardOutput.ReadToEnd()
-        $stderr = $proc.StandardError.ReadToEnd()
-        $proc.WaitForExit()
+        $got = Receive-ToolFaultProcessOutput -Process $proc -Progress $Progress
         return [pscustomobject]@{
             ExitCode = $proc.ExitCode
-            StdOut   = $stdout
-            StdErr   = $stderr
+            StdOut   = $got.StdOut
+            StdErr   = $got.StdErr
             Elevated = $plat.IsElevated
         }
     } catch {
@@ -693,4 +796,12 @@ function Invoke-ToolFaultVerifyCommand {
         Output         = $combinedOut
         Error          = if ($passed) { $null } else { "Verify command exited with code $($procRes.ExitCode): $combinedOut" }
     }
+}
+
+function Test-ToolFaultInstallPassthrough {
+    # True when a package manager may own the terminal for its own progress bar: a person is at an
+    # interactive console and stdout is not redirected.
+    if ($null -ne $script:InstallPassthroughOverride) { return [bool]$script:InstallPassthroughOverride }
+    if (-not (Test-ToolFaultInteractive)) { return $false }
+    try { return (-not [Console]::IsOutputRedirected) } catch { return $false }
 }

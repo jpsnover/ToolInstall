@@ -88,3 +88,5 @@ nothing:
 - `Data/`: the source data file for the Windows seed catalog
 - `spec/`: the design spec
 - `Tests/`: Pester suite; run `pwsh -File Tests/Invoke-Tests.ps1` (needs Pester 5)
+- `Scripts/Build-Module.ps1`: builds the release copy in `out/ToolFault`, with every script inlined into one `.psm1` for faster import. Publish from there:
+  `Publish-PSResource -Path .\out\ToolFault -Repository PSGallery -ApiKey ...`

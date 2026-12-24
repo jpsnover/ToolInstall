@@ -37,6 +37,9 @@ $script:CachedHintShim = $null
 $script:PreviousPostCommandLookupAction = $null
 $script:RegisteredHintHandler = $null
 $script:HintOriginOverride = $null
+$script:CachedElevationType = $null
+$script:NativeArchConfirmed = $false
+$script:InstallPassthroughOverride = $null
 $script:InstalledCommandOverride = $null
 
 # Load private implementation files in deterministic order

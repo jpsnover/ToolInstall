@@ -67,6 +67,12 @@ function Get-ToolFaultElevationType {
     # Elevated: running elevated. Limited: an administrator with a filtered UAC token; elevating is one click.
     # Standard: a standard user; elevating needs an administrator's credentials. Unknown: could not tell.
     if ($null -ne $script:ElevationTypeOverride) { return [string]$script:ElevationTypeOverride }
+    if ($null -ne $script:CachedElevationType) { return $script:CachedElevationType }
+    $script:CachedElevationType = Get-ToolFaultElevationTypeUncached
+    return $script:CachedElevationType
+}
+
+function Get-ToolFaultElevationTypeUncached {
     if (-not $IsWindows) {
         if (Test-ToolFaultElevated) { return 'Elevated' }
         return 'Unknown'
@@ -150,18 +156,9 @@ function Get-ToolFaultPlatformInfo {
     $libcVersion = $null
 
     if ($IsWindows) {
-        Initialize-ToolFaultNativeMethods
-        if ('ToolFault.NativeMethods' -as [type]) {
-            try {
-                $machine = [ToolFault.NativeMethods]::GetNativeMachine()
-                $mapped = ConvertFrom-ToolFaultWindowsMachineType -Machine $machine
-                if ($mapped) {
-                    $nativeArch = $mapped
-                }
-            } catch {
-                Add-ToolFaultTrace "IsWow64Process2 fallback to OSArchitecture: $($_.Exception.Message)"
-            }
-        }
+        # RuntimeInformation.OSArchitecture already reports the OS architecture under emulation on .NET 6+.
+        # IsWow64Process2 confirms it later, at plan time (Confirm-ToolFaultNativeArch), not at import:
+        # compiling the native helper is the costliest part of a cold import.
     } elseif ($IsMacOS) {
         try {
             $ver = (& sw_vers -productVersion 2>$null)
@@ -203,7 +200,6 @@ function Get-ToolFaultPlatformInfo {
         NativeArch   = $nativeArch
         ProcessArch  = $procArch
         IsElevated   = (Test-ToolFaultElevated)
-        ElevationType = (Get-ToolFaultElevationType)
         HasRosetta   = $hasRosetta
         LinuxDistro  = $linuxDistro
         LinuxVersion = $linuxVersion
@@ -213,6 +209,26 @@ function Get-ToolFaultPlatformInfo {
 
     $script:CachedPlatformInfo = $info
     return $info
+}
+
+function Confirm-ToolFaultNativeArch {
+    # Confirms NativeArch with IsWow64Process2 once per session, and corrects the cached platform info.
+    param([psobject]$Platform = (Get-ToolFaultPlatformInfo))
+    if (-not $IsWindows -or $script:NativeArchConfirmed) { return $Platform }
+    $script:NativeArchConfirmed = $true
+    Initialize-ToolFaultNativeMethods
+    if ('ToolFault.NativeMethods' -as [type]) {
+        try {
+            $mapped = ConvertFrom-ToolFaultWindowsMachineType -Machine ([ToolFault.NativeMethods]::GetNativeMachine())
+            if ($mapped -and $mapped -ne $Platform.NativeArch) {
+                Add-ToolFaultTrace "IsWow64Process2 corrected NativeArch from $($Platform.NativeArch) to $mapped."
+                $Platform.NativeArch = $mapped
+            }
+        } catch {
+            Add-ToolFaultTrace "IsWow64Process2 unavailable, keeping OSArchitecture: $($_.Exception.Message)"
+        }
+    }
+    return $Platform
 }
 
 function Get-ToolFaultArchPreference {

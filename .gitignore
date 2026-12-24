@@ -6,3 +6,6 @@
 # Build and test output
 *.nupkg
 TestResults/
+
+# Release build output (Scripts/Build-Module.ps1)
+out/

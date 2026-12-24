@@ -283,6 +283,7 @@ function New-ToolFaultPlan {
     )
 
     Initialize-ToolFaultCatalogIndex -OS $Platform.OS
+    $Platform = Confirm-ToolFaultNativeArch -Platform $Platform
 
     $requestedScope = if (-not [string]::IsNullOrWhiteSpace($Scope)) { $Scope } else { $Config.Scope }
     $normalizedCmds = @(@(
@@ -461,7 +462,8 @@ function New-ToolFaultPlan {
     }
 
     # A standard user cannot answer a UAC prompt with a click: say up front which steps need an administrator.
-    $isStandardUser = ($Platform.PSObject.Properties['ElevationType'] -and $Platform.ElevationType -eq 'Standard')
+    $elevationType = if ($Platform.PSObject.Properties['ElevationType'] -and $Platform.ElevationType) { $Platform.ElevationType } else { Get-ToolFaultElevationType }
+    $isStandardUser = ($elevationType -eq 'Standard')
     foreach ($st in $orderedSteps) {
         $needsAdmin = [bool]$st.ElevationRequired -or ([bool]$st.ElevatesSelf -and $st.Scope -eq 'AllUsers') -or
             (@($st.Setup | Where-Object { $_ -and $_.Machine -and $_.When -ne 'onFailure' }).Count -gt 0)
