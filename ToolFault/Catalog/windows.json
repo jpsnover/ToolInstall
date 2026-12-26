@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026.12.26",
+  "version": "2026.12.26.1",
   "os": "windows",
   "osTarget": "Windows 11",
   "generated": "2026-12-26",
@@ -1210,6 +1210,57 @@
             "source": "winget-pkgs",
             "manifestVersion": "2.8.0.0",
             "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "category": "browser",
+      "commands": [
+        "chrome"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "exists",
+        "command": "chrome"
+      },
+      "notes": "The installer does not add chrome to PATH. chrome --version opens the browser, so only the file is checked.",
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Google.Chrome",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "arm64",
+            "x86"
+          ],
+          "scopes": [
+            "AllUsers"
+          ],
+          "installerTypes": [
+            "wix"
+          ],
+          "minOS": null,
+          "elevation": [
+            "elevatesSelf"
+          ],
+          "path": {
+            "hints": [
+              "%ProgramFiles%\\Google\\Chrome\\Application"
+            ],
+            "persist": "toolfault"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "159.0.8154.113",
+            "checked": "2026-12-26"
           }
         }
       ],

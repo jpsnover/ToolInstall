@@ -277,10 +277,14 @@ function Invoke-ToolFault {
 
             # winget E_ABORT (0x80004004) does not say how the installer ended. If Windows asks winget to shut down
             # (it was updating winget itself), winget lets the installer finish and then returns this. Check the tool.
-            if ($step.Mechanism -eq 'winget' -and $installRes.ExitCode -eq -2147467260) {
+            # The other two mean the package is here already, with nothing newer to install (0x8a15002b, 0x8a150061):
+            # usual for a tool that is not on PATH, which the steps below then fix.
+            if ($step.Mechanism -eq 'winget' -and $installRes.ExitCode -in @(-2147467260, -1978335189, -1978335135)) {
                 $probe = Find-ToolFaultBinary -CommandName $step.Command -Recipe $step.Recipe -Scope $step.Scope -RegistryDiffDirs $regDiffDirs
                 if ($null -ne $probe -and (Invoke-ToolFaultVerifyCommand -Tool $step.Tool -BinaryPath $probe.Path -PlannedArch $step.Arch -Platform $plat).Passed) {
-                    Write-Warning "ToolFault: winget reported that it was aborted, but '$($step.ToolName)' is installed and passes its check. Continuing."
+                    if ($installRes.ExitCode -eq -2147467260) {
+                        Write-Warning "ToolFault: winget reported that it was aborted, but '$($step.ToolName)' is installed and passes its check. Continuing."
+                    } else { Write-Verbose "'$($step.ToolName)' was already installed." }
                     $installRes.ExitCode = 0
                 }
             }

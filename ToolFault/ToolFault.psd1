@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolFault.psm1'
-    ModuleVersion     = '0.3.0'
+    ModuleVersion     = '0.3.1'
     GUID              = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f8a7b6c5d'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -85,7 +85,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolFault', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.0: runs on Windows PowerShell 5.1 as well as PowerShell 7.4 and later; Install-Tool installs catalog tools by id without prompts; in an administrator session a missing winget is added automatically, and otherwise ToolFault explains how to add it; failures can be reported as GitHub issues after you review the text (Get-ToolFaultFailure, Submit-ToolFaultIssue); catalog files carry their own version; a package manager that cannot start no longer blocks a recipe; profile edits keep the file encoding.'
+            ReleaseNotes = '0.3.1: Google Chrome added to the catalog (291 tools); a winget tool that is already installed but not on PATH is now found and added to PATH instead of being recorded as a failed install.'
         }
     }
 }

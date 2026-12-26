@@ -1,14 +1,14 @@
 # ToolFault Shipped Catalog (Windows)
 
-Generated from `Catalog/windows.json` (version 2026.12.26, schema 1, date 2026-12-26).
+Generated from `Catalog/windows.json` (version 2026.12.26.1, schema 1, date 2026-12-26).
 
 ToolFault seed catalog: 290 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
 
 ## Summary
 
-- **Tools**: 290
-- **Unique commands**: 389
-- **Native ARM64 packages**: 135
+- **Tools**: 291
+- **Unique commands**: 390
+- **Native ARM64 packages**: 136
 
 ## Tools
 
@@ -47,6 +47,7 @@ ToolFault seed catalog: 290 command-line tools for developers, AI coders, IT pro
 | Caddy (`caddy`) | `caddy` | api | winget | `CaddyServer.Caddy` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Checkov (`checkov`) | `checkov` | security | uv | `checkov` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | Chocolatey (`choco`) | `choco` | package-manager | winget | `Chocolatey.Chocolatey` | x86 | AllUsers | *discovered* |
+| Google Chrome (`chrome`) | `chrome` | browser | winget | `Google.Chrome` | x64, arm64, x86 | AllUsers | `%ProgramFiles%\Google\Chrome\Application` |
 | Claude Code (`claude-code`) | `claude` | ai | winget | `Anthropic.ClaudeCode` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | cloudflared (`cloudflared`) | `cloudflared` | network | winget | `Cloudflare.cloudflared` | x64, x86 | AllUsers | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | CMake (`cmake`) | `cmake`, `ctest`, `cpack` | build | winget | `Kitware.CMake` | x64, arm64, x86 | AllUsers | `%ProgramFiles%\CMake\bin` |

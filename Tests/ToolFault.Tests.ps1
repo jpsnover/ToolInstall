@@ -126,19 +126,19 @@ Describe 'Shipped Windows catalog' {
     It 'is the data file' {
         ($cat | ConvertTo-Json -Depth 20) | Should -BeExactly ($data | ConvertTo-Json -Depth 20)
     }
-    It 'holds 290 tools and 389 commands' {
-        $cat.tools.Count | Should -Be 290
-        ($cat.tools.commands | Sort-Object -Unique).Count | Should -Be 389
+    It 'holds 291 tools and 390 commands' {
+        $cat.tools.Count | Should -Be 291
+        ($cat.tools.commands | Sort-Object -Unique).Count | Should -Be 390
     }
     It 'has the mechanism mix the spec states' {
         $mech = $cat.tools.recipes | Group-Object mechanism -AsHashTable
-        $mech['winget'].Count | Should -Be 231
+        $mech['winget'].Count | Should -Be 232
         $mech['uv'].Count | Should -Be 32
         $mech['npm'].Count | Should -Be 26
         $mech['preinstalled'].Count | Should -Be 1
     }
     It 'has unique tool ids and a well-formed recipe for every tool' {
-        ($cat.tools.id | Sort-Object -Unique).Count | Should -Be 290
+        ($cat.tools.id | Sort-Object -Unique).Count | Should -Be 291
         foreach ($t in $cat.tools) {
             $t.commands.Count | Should -BeGreaterThan 0 -Because $t.id
             $t.commandsSource | Should -BeIn @('manifest', 'partial', 'curated') -Because $t.id
@@ -536,6 +536,16 @@ Describe 'Fault path end to end' {
         $r.Path | Should -BeLike '*tfdemo.cmd'
         ($env:PATH -split [IO.Path]::PathSeparator) | Should -Contain $bin
         (@(Get-ToolFaultHistory) | Select-Object -Last 1).result | Should -Be 'Ok'
+    }
+
+    It 'uses a tool winget says is already installed (<Code>), and adds it to PATH' -ForEach @(@{ Code = -1978335189 }, @{ Code = -1978335135 }) {
+        $there = New-FakeRunner -BinDir $bin -InstallExit $Code -InstallsBeforeExit
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c; R = $there.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        $r = Invoke-ToolFault -Name tfdemo -WarningVariable w
+        $r.Path | Should -BeLike '*tfdemo.cmd'
+        $w | Should -BeNullOrEmpty
+        ($env:PATH -split [IO.Path]::PathSeparator) | Should -Contain $bin
     }
 
     It 'still fails a winget abort when the tool is not there' {
