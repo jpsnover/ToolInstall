@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolFault.psm1'
-    ModuleVersion     = '0.3.1'
+    ModuleVersion     = '0.3.2'
     GUID              = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f8a7b6c5d'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -85,7 +85,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolFault', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.1: Google Chrome added to the catalog (291 tools); a winget tool that is already installed but not on PATH is now found and added to PATH instead of being recorded as a failed install.'
+            ReleaseNotes = '0.3.2: when Notepad is missing (as in Windows Sandbox), notepad offers Notepad++ in its place and adds a notepad alias to the PowerShell profile, never when Notepad is installed; packages found by search no longer outrank the reviewed catalog, so chrome no longer offers Dichromate.'
         }
     }
 }

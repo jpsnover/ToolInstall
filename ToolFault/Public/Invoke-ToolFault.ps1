@@ -45,11 +45,13 @@ function Invoke-ToolFault {
 
     # Check NeverFault / policy DenyCommands. Naming a tool to Install-Tool overrides the user's own NeverFault
     # list, but never machine policy, which covers every command the tool provides.
+    $standIn = if ($ApprovedToolId) { $null } else { Get-ToolFaultStandIn -CommandName $normName }
     $blocked = if ($ApprovedToolId) {
-        $provides = @($normName) + @($script:ToolIdIndex[$ApprovedToolId].commands)
+        $provides = @($normName) + @($script:ToolIdIndex[$ApprovedToolId].commands) + @($script:ToolIdIndex[$ApprovedToolId].standsInFor)
         @($cfg.PolicyDenyCommands | Where-Object { $_ -and $_.Trim() -in $provides }).Count -gt 0
     } else {
-        $null -ne $script:CachedNeverFaultSet -and $script:CachedNeverFaultSet.Contains($normName)
+        $null -ne $script:CachedNeverFaultSet -and
+            @(@($normName) + @($standIn.commands) | Where-Object { $_ -and $script:CachedNeverFaultSet.Contains($_) }).Count -gt 0
     }
     if ($blocked) {
         $sw.Stop()
@@ -61,6 +63,22 @@ function Invoke-ToolFault {
     $offerReport = {
         param($Failure)
         if (-not $ApprovedToolId -and $Depth -eq 0) { Request-ToolFaultIssueReport -Failure $Failure }
+    }
+
+    # The tool that stands in for this command may be here already. Then there is nothing to install.
+    if ($standIn -and -not $WhatIfPreference -and -not (Test-ToolFaultCommandInstalled -CommandName $normName)) {
+        $have = Test-ToolFaultToolInstalled -Tool $standIn
+        if ($have.Installed) {
+            if (Test-ToolFaultInteractive) {
+                & (Get-ToolFaultConsoleAdapter).WriteLine "ToolFault: $normName is not on this machine. Using $($standIn.name) instead."
+                $null = Add-ToolFaultStandInAlias -Tool $standIn -Path $have.Path -Config $cfg
+            }
+            $sw.Stop()
+            Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'StandIn' -Result 'Ok' -DurationMs ([int]$sw.ElapsedMilliseconds)
+            return [pscustomobject]@{
+                PSTypeName = 'ToolFault.FaultResult'; Command = $normName; Path = $have.Path; ToolId = $standIn.id; ToolName = $standIn.name; Resume = $true
+            }
+        }
     }
 
     $script:InFlightStack.Push($normName)

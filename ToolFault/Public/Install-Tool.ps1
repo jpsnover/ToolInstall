@@ -27,6 +27,19 @@ function Install-Tool {
         Initialize-ToolFaultCatalogIndex -OS (Get-ToolFaultPlatformInfo).OS
         foreach ($toolId in $Id) {
             $toolId = $toolId.Trim()
+            $standIn = if ($script:ToolIdIndex.ContainsKey($toolId)) { $null } else { Get-ToolFaultStandIn -CommandName $toolId }
+            if ($standIn) {
+                $original = Test-ToolFaultCommandInstalled -CommandName $toolId
+                if ($original) {
+                    [pscustomobject]@{
+                        PSTypeName = 'ToolFault.InstallResult'
+                        Id = $toolId; Name = $toolId; Status = 'AlreadyInstalled'; Version = $null; Scope = $null; Path = $original; PendingSetup = @()
+                    }
+                    continue
+                }
+                Write-Warning "ToolFault: $toolId is not on this machine, and ToolFault cannot install it. Using $($standIn.name) in its place."
+                $toolId = $standIn.id
+            }
             if (-not $script:ToolIdIndex.ContainsKey($toolId)) {
                 $hint = ''
                 $providers = @(if ($script:CommandIndex.ContainsKey($toolId)) { $script:CommandIndex[$toolId] | ForEach-Object { $_.id } })
@@ -45,6 +58,9 @@ function Install-Tool {
             $tool = $script:ToolIdIndex[$toolId]
             $installed = Test-ToolFaultToolInstalled -Tool $tool
             if ($installed.Installed) {
+                if ($standIn -and $PSCmdlet.ShouldProcess((Get-ToolFaultProfilePath), "Add an alias for $($standIn.name)")) {
+                    $null = Add-ToolFaultStandInAlias -Tool $standIn -Path $installed.Path
+                }
                 [pscustomobject]@{
                     PSTypeName = 'ToolFault.InstallResult'
                     Id = $tool.id; Name = $tool.name; Status = 'AlreadyInstalled'; Version = $null; Scope = $null; Path = $installed.Path; PendingSetup = @()

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026.12.23",
+  "version": "2026.12.26",
   "os": "windows",
   "generated": "2026-12-23",
   "description": "Post-install setup declarations for the shipped Windows catalog, keyed by tool id. See spec/Post-install setup proposal.md.",
@@ -382,6 +382,16 @@
           "aws configure"
         ],
         "retrySafe": false
+      }
+    ],
+    "notepadplusplus": [
+      {
+        "id": "notepadplusplus.notepadAlias",
+        "kind": "shellInit",
+        "when": "beforeResume",
+        "unlessCommand": "notepad",
+        "description": "make notepad start Notepad++ in every new shell",
+        "sessionInit": "if (-not (Get-Command notepad -CommandType Application -ErrorAction Ignore)) { Set-Alias -Name notepad -Value notepad++ -Scope Global }"
       }
     ],
     "fnm": [

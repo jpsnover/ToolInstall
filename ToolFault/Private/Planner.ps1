@@ -48,6 +48,15 @@ function Test-ToolFaultToolInstalled {
     return [pscustomobject]@{ Installed = $false; Command = $null; Path = $null }
 }
 
+function Get-ToolFaultStandIn {
+    # The catalog tool that takes the place of a command ToolFault cannot install itself (the catalog's
+    # standsInFor: Notepad++ for notepad), or $null. Says nothing about whether the command is here already.
+    param([Parameter(Mandatory)][string]$CommandName)
+    Initialize-ToolFaultCatalogIndex -OS (Get-ToolFaultPlatformInfo).OS
+    if (-not $script:CommandIndex.ContainsKey($CommandName)) { return $null }
+    return ($script:CommandIndex[$CommandName] | Where-Object { $_.standsInFor -and $CommandName -in @($_.standsInFor) } | Select-Object -First 1)
+}
+
 function Test-ToolFaultStartFailureObservation {
     # Versions up to 0.2.0 recorded "the package manager could not be started" as a failure of the recipe.
     # It says nothing about the recipe, so such records are ignored.
@@ -438,7 +447,21 @@ function New-ToolFaultPlan {
     }
 
     $failureNote = $null
+    $standInNotes = [System.Collections.Generic.List[string]]::new()
+    if (-not $ToolId) {
+        $normalizedCmds = @(foreach ($c in $normalizedCmds) {
+            $standIn = Get-ToolFaultStandIn -CommandName $c
+            if ($null -eq $standIn) { $c; continue }
+            if (Test-ToolFaultCommandInstalled -CommandName $c) {
+                $planError = $failureNote = "$c is already on this machine."
+                continue
+            }
+            $standInNotes.Add("$c is not on this machine, and ToolFault cannot install it. $($standIn.name) will be installed in its place.")
+            @($standIn.commands)[0]
+        })
+    }
     foreach ($cmdName in $normalizedCmds) {
+        if ($planError) { break }
         # Typo check first (before any network/index/LLM lookup)
         $typo = Find-ToolFaultTypoMatch -Name $cmdName
         if ($null -ne $typo) {
@@ -588,5 +611,6 @@ function New-ToolFaultPlan {
         CanProceed             = $canProceed
         Reason                 = $planError
         FailureNote            = $failureNote
+        StandInNotes           = $standInNotes.ToArray()
     }
 }

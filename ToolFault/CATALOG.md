@@ -1,6 +1,6 @@
 # ToolFault Shipped Catalog (Windows)
 
-Generated from `Catalog/windows.json` (version 2026.12.26.1, schema 1, date 2026-12-26).
+Generated from `Catalog/windows.json` (version 2026.12.26.2, schema 1, date 2026-12-26).
 
 ToolFault seed catalog: 290 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
 
@@ -332,6 +332,7 @@ Steps ToolFault runs after install when their check says they are needed. `insta
 | Hugging Face Hub CLI | `hf.auth` | auth | onFailure | log in to Hugging Face |
 | Jujutsu | `jj.identity` | identity | install | set your commit identity |
 | mise | `mise.shellInit` | shellInit | beforeResume | load mise in every new shell |
+| Notepad++ | `notepadplusplus.notepadAlias` | shellInit | beforeResume | make notepad start Notepad++ in every new shell |
 | Oh My Posh | `oh-my-posh.shellInit` | shellInit | beforeResume | use the Oh My Posh prompt in every new shell |
 | Ollama | `ollama.server` | service | onFailure | start the Ollama server |
 | Pulumi | `pulumi.auth` | auth | onFailure | log in to Pulumi |

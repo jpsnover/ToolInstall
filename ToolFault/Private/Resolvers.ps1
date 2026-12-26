@@ -53,6 +53,16 @@ function Invoke-ToolFaultShippedResolver {
     return $results.ToArray()
 }
 
+function Get-ToolFaultSearchOrigin {
+    # 'Index' or 'Llm' for a learned tool that a search found and nobody has reviewed; otherwise $null.
+    param([Parameter(Mandatory)][psobject]$Tool)
+    if ($Tool.category -ne 'discovered') { return $null }
+    $from = @($Tool.recipes | ForEach-Object { if ($_.provenance) { [string]$_.provenance.source } })
+    if ($from -contains 'llm') { return 'Llm' }
+    if ($from -contains 'index') { return 'Index' }
+    return $null
+}
+
 function Invoke-ToolFaultLearnedResolver {
     param(
         [Parameter(Mandatory)][string]$CommandName,
@@ -73,10 +83,18 @@ function Invoke-ToolFaultLearnedResolver {
         }
         if ($matched) {
             $merged = if ($script:ToolIdIndex.ContainsKey($t.id)) { $script:ToolIdIndex[$t.id] } else { $t }
+            # Any package may claim any command name, so being saved after an attempt does not make a search
+            # result as trusted as the catalog. Having worked here does.
+            $origin = Get-ToolFaultSearchOrigin -Tool $merged
+            $worked = @($merged.observations | Where-Object { $_ -and $_.result -eq 'ok' }).Count -gt 0
+            if ($origin -and -not $worked) {
+                # Searches used to record this machine's architecture without checking. Let winget choose.
+                foreach ($r in @($merged.recipes | Where-Object { $_.mechanism -eq 'winget' })) { $r.arch = @('any') }
+            }
             $results.Add([pscustomobject]@{
                 Tool           = $merged
                 ResolverSource = 'Learned'
-                Trust          = 'Catalog'
+                Trust          = if ($origin -and -not $worked) { $origin } else { 'Catalog' }
                 Publisher      = $null
                 Reason         = $null
             })
@@ -312,6 +330,7 @@ function New-ToolFaultSyntheticCandidate {
     $arch = switch ($Mechanism) {
         'npm' { @('any') }
         'uv'  { @('any') }
+        'winget' { @('any') }   # a search does not say; winget picks the best installer for this machine
         default { @($Platform.NativeArch) }
     }
 
@@ -749,5 +768,11 @@ function Resolve-ToolFaultCommandCandidates {
         }
     }
 
+    # Once the catalog has a tool for the command, an unreviewed search result for it no longer counts,
+    # unless the user chose it.
+    if (@($allCandidates | Where-Object { $_.ResolverSource -eq 'Shipped' }).Count -gt 0) {
+        $preferred = Get-ToolFaultLearnedPreference -Command $CommandName
+        return @($allCandidates | Where-Object { $_.ResolverSource -ne 'Learned' -or $_.Tool.id -eq $preferred -or -not (Get-ToolFaultSearchOrigin -Tool $_.Tool) })
+    }
     return $allCandidates.ToArray()
 }

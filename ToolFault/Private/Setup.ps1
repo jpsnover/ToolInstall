@@ -76,7 +76,8 @@ function Get-ToolFaultToolSetupSteps {
     if ($null -eq $Tool -or $null -eq $Tool.PSObject.Properties['setup'] -or $null -eq $Tool.setup) { return @() }
     $steps = @($Tool.setup | Where-Object { $null -ne $_ -and -not [string]::IsNullOrWhiteSpace($_.id) })
     if ($When) { $steps = @($steps | Where-Object { (Get-ToolFaultSetupWhen -Step $_) -in $When }) }
-    return $steps
+    # A step with unlessCommand does not apply on a machine that has that command.
+    return @($steps | Where-Object { -not $_.unlessCommand -or -not (Test-ToolFaultCommandInstalled -CommandName $_.unlessCommand) })
 }
 
 function Get-ToolFaultSetupWhen {
@@ -441,6 +442,9 @@ function Invoke-ToolFaultSetupStep {
         $persisted = Add-ToolFaultProfileBlockLine -Line $line
         if ($applied -and $persisted) {
             Set-ToolFaultSetupState -ToolId $Tool.id -StepId $id -Status 'done'
+            if ($Step.PSObject.Properties['unlessCommand'] -and $Step.unlessCommand) {
+                & (Get-ToolFaultConsoleAdapter).WriteLine "ToolFault: '$($Step.unlessCommand)' now starts $($Tool.name). The alias is in $(Get-ToolFaultProfilePath)."
+            }
             return (& $result 'ok' "Added to $(Get-ToolFaultProfilePath).")
         }
         Set-ToolFaultSetupState -ToolId $Tool.id -StepId $id -Status 'failed'
@@ -579,6 +583,18 @@ function Add-ToolFaultProfileBlockLine {
     try { return (Set-ToolFaultProfileBlock -Lines (@($lines) + $Line)) } catch {
         Add-ToolFaultTrace "Could not update profile block: $($_.Exception.Message)"
         return $false
+    }
+}
+
+function Add-ToolFaultStandInAlias {
+    # For a stand-in that is already installed: puts it on PATH, where the alias looks for it, then adds the alias.
+    param([Parameter(Mandatory)][psobject]$Tool, [Parameter(Mandatory)][string]$Path, [psobject]$Config = (Get-ToolFaultEffectiveConfig))
+    if ($Config.PSObject.Properties['Setup'] -and $Config.Setup -eq 'Skip') { return }
+    foreach ($s in @(Get-ToolFaultToolSetupSteps -Tool $Tool | Where-Object { $_.unlessCommand })) {
+        $dir = Split-Path -Parent $Path
+        $null = Add-ToolFaultSessionPath -Directories @($dir)
+        $null = Add-ToolFaultPersistentPath -Directories @($dir) -PersistMode 'toolfault'
+        Invoke-ToolFaultSetupStep -Tool $Tool -Step $s -Config $Config
     }
 }
 

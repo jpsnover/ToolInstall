@@ -62,6 +62,12 @@ nothing:
 - Shell init goes into one ToolFault-managed block in your profile.
 - Answers are remembered in a setup profile (`Export-ToolFaultSetupProfile`), so a second machine asks nothing.
 
+### Notepad
+
+Windows Sandbox has no Notepad, and Windows offers no way to add it there. When `notepad` is missing, ToolFault says so
+and installs Notepad++ instead. It then adds an alias to your PowerShell profile so that `notepad` starts Notepad++.
+Where Notepad exists, nothing is installed and no alias is made, and the alias steps aside if Notepad appears later.
+
 ## Reporting failures
 
 When an install fails for a reason that looks like a ToolFault or catalog problem, ToolFault saves a report in

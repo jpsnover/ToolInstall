@@ -75,6 +75,8 @@ function Format-ToolFaultPlanSummary {
     $cmdList = $Plan.RequestedCommands -join ', '
     $lines.Add("ToolFault: $cmdList is not installed. Plan ($($Plan.EffectiveScope), $($Plan.NativeArch)):")
 
+    foreach ($note in @($Plan.StandInNotes | Where-Object { $_ })) { $lines.Add("  $note") }
+
     foreach ($step in @($Plan.Steps)) {
         $tags = [System.Collections.Generic.List[string]]::new()
         if ($step.ScopeBehavior -eq 'InstallerDecides') { $tags.Add('installer decides scope') }

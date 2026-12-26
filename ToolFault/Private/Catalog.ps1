@@ -305,7 +305,8 @@ function Initialize-ToolFaultCatalogIndex {
 
     # Build command -> tools index from merged tools (shipped + learned)
     foreach ($tool in $mergedById.Values) {
-        foreach ($cmd in @($tool.commands)) {
+        $names = if ($tool.standsInFor) { @($tool.commands) + @($tool.standsInFor) } else { @($tool.commands) }
+        foreach ($cmd in $names) {
             if ([string]::IsNullOrWhiteSpace($cmd)) { continue }
             $key = $cmd.ToLowerInvariant()
             if (-not $cmdIndex.ContainsKey($key)) {

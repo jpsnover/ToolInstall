@@ -1639,6 +1639,143 @@ Describe 'Install-Tool' {
     }
 }
 
+Describe 'Notepad++ in place of a missing Notepad' {
+    BeforeEach {
+        $env:TOOLFAULT_PROFILE_PATH = Join-Path $env:TOOLFAULT_DATA_DIR 'np-profile.ps1'
+        Set-Content -LiteralPath $env:TOOLFAULT_PROFILE_PATH -Value '# mine'
+        $script:pathBefore = $env:PATH
+        $script:npDir = Join-Path $env:TOOLFAULT_DATA_DIR 'Notepad++'
+        New-Item -ItemType Directory $npDir -Force | Out-Null
+        $script:world = @{ Notepad = $null; Npp = $null; Installs = 0; Inits = [System.Collections.Generic.List[string]]::new() }
+        $con = New-FakeConsole -Answers @('y'); $script:npCon = $con
+        InModuleScope ToolFault -Parameters @{ W = $world; D = $npDir; C = $con } {
+            $world = $W; $dir = $D; $exe = Join-Path $D 'notepad++.exe'   # GetNewClosure captures locals only
+            $script:ConsoleAdapter = $C
+            $script:InstalledCommandOverride = { param($c, $t) switch ($c) { 'winget' { 'winget' } 'notepad' { $world.Notepad } 'notepad++' { $world.Npp } } }.GetNewClosure()
+            $script:ProcessRunnerOverride = { param($f, $a) if ("$a" -match 'Notepad\+\+\.Notepad\+\+') { $world.Installs++; $world.Npp = $exe }; [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = ''; Elevated = $false } }.GetNewClosure()
+            $script:SessionInitOverride = { param($l) $world.Inits.Add($l); $true }.GetNewClosure()
+            Mock Find-ToolFaultBinary { [pscustomobject]@{ Path = $exe; Source = 'hints'; Directories = @($dir) } }.GetNewClosure()
+            Mock Invoke-ToolFaultVerifyCommand { [pscustomobject]@{ Passed = $true; BinArch = 'x64'; Runtime = $null; ToolVersion = '8'; Error = $null } }
+            Mock Add-ToolFaultPersistentPath { @() }
+        }
+        $script:profileText = { Get-Content -LiteralPath $env:TOOLFAULT_PROFILE_PATH -Raw }
+    }
+    AfterEach {
+        $env:PATH = $pathBefore
+        InModuleScope ToolFault { $script:ConsoleAdapter = $null; $script:InstalledCommandOverride = $null; $script:ProcessRunnerOverride = $null; $script:SessionInitOverride = $null }
+        Remove-Item $env:TOOLFAULT_PROFILE_PATH, (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -ErrorAction SilentlyContinue
+        Remove-Item Env:TOOLFAULT_PROFILE_PATH -ErrorAction SilentlyContinue
+        InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+    }
+    It 'typed: says what it will do before asking, installs, and adds the alias' {
+        $r = Invoke-ToolFault -Name notepad -Scope AllUsers
+        $r.Path | Should -BeLike '*notepad++.exe'
+        $world.Installs | Should -Be 1
+        $out = $npCon.State.Output -join "`n"
+        $out | Should -Match 'notepad is not on this machine.*Notepad\+\+ will be installed in its place'
+        $out | Should -Match 'then: make notepad start Notepad\+\+'
+        $out | Should -Match "'notepad' now starts Notepad\+\+"
+        & $profileText | Should -Match '(?s)# mine.*Set-Alias -Name notepad -Value notepad\+\+'
+        $world.Inits.Count | Should -Be 1
+    }
+    It 'declined: installs nothing and leaves the profile alone' {
+        $c = New-FakeConsole -Answers @('n')
+        InModuleScope ToolFault -Parameters @{ C = $c } { $script:ConsoleAdapter = $C }
+        { Invoke-ToolFault -Name notepad -Scope AllUsers } | Should -Throw
+        $world.Installs | Should -Be 0
+        & $profileText | Should -Not -Match 'Set-Alias'
+    }
+    It 'Install-Tool notepad tells the user and does the same without a prompt' {
+        $r = Install-Tool notepad -WarningVariable w -WarningAction SilentlyContinue
+        $r.Id | Should -Be 'notepadplusplus'
+        $r.Status | Should -Be 'Installed'
+        "$w" | Should -Match 'notepad is not on this machine.*Using Notepad\+\+ in its place'
+        $npCon.State.Prompts.Count | Should -Be 0
+        & $profileText | Should -Match 'Set-Alias -Name notepad'
+    }
+    It 'uses a Notepad++ that is already installed, and only adds the alias' {
+        $world.Npp = Join-Path $npDir 'notepad++.exe'
+        (Invoke-ToolFault -Name notepad).Path | Should -BeLike '*notepad++.exe'
+        $world.Installs | Should -Be 0
+        $npCon.State.Prompts.Count | Should -Be 0
+        ($npCon.State.Output -join "`n") | Should -Match 'Using Notepad\+\+ instead'
+        & $profileText | Should -Match 'Set-Alias -Name notepad'
+        ($env:PATH -split ';') | Should -Contain $npDir
+    }
+    It 'makes no alias and installs nothing for notepad where Notepad exists' {
+        $world.Notepad = 'C:\Windows\System32\notepad.exe'
+        $r = Install-Tool notepad
+        $r.Status | Should -Be 'AlreadyInstalled'
+        $r.Path | Should -Be 'C:\Windows\System32\notepad.exe'
+        $world.Installs | Should -Be 0
+        (Resolve-ToolFault -Name notepad).Reason | Should -Match 'already on this machine'
+        $null = Install-Tool notepadplusplus -WarningAction SilentlyContinue
+        $world.Installs | Should -Be 1
+        & $profileText | Should -Not -Match 'Set-Alias'
+    }
+    It 'changes nothing with -WhatIf' {
+        $world.Npp = Join-Path $npDir 'notepad++.exe'
+        $null = Install-Tool notepad -WhatIf -WarningAction SilentlyContinue
+        & $profileText | Should -Not -Match 'Set-Alias'
+    }
+    It 'the profile line makes the alias only when Notepad is missing' {
+        $line = InModuleScope ToolFault { ($script:ToolIdIndex['notepadplusplus'].setup | Where-Object unlessCommand).sessionInit }
+        $hostExe = InModuleScope ToolFault { Get-ToolFaultHostPath }
+        $show = "; $line; if (Test-Path Alias:notepad) { (Get-Alias notepad).Definition } else { 'none' }"
+        & $hostExe -NoProfile -Command ("`$env:PATH = 'C:\nowhere'" + $show) | Should -Be 'notepad++'
+        New-Item -ItemType File (Join-Path $npDir 'notepad.exe') -Force | Out-Null
+        & $hostExe -NoProfile -Command ("`$env:PATH = '$npDir'" + $show) | Should -Be 'none'
+        Remove-Item (Join-Path $npDir 'notepad.exe')
+    }
+}
+
+Describe 'Search results saved after an attempt' {
+    BeforeAll {
+        function Set-SavedSearchResult([string]$Command, [string]$Result, [hashtable]$Preferences = @{}) {
+            $tool = @{
+                id = 'dichromate-browser'; name = 'Dichromate'; category = 'discovered'; commands = @($Command); commandsSource = 'manifest'
+                verify = @{ type = 'exists'; command = $Command }
+                recipes = @(@{ mechanism = 'winget'; package = 'Dichromate.Browser'; source = 'winget'; requires = @('winget'); arch = @('arm64'); scopes = @(); minOS = $null
+                        path = @{ hints = @(); persist = 'manager' }; provenance = @{ source = 'index'; publisher = 'The Dichromate Authors'; checked = '2026-12-26' } })
+                observations = @(@{ date = '2026-12-26'; osVersion = '10.0.28000.0'; arch = 'arm64'; scope = 'AllUsers'; mechanism = 'winget'; package = 'Dichromate.Browser'; result = $Result; catalogVersion = '2026.12.26' })
+            }
+            @{ schema = 1; os = 'windows'; generated = '2026-12-26'; preferences = $Preferences; tools = @($tool) } | ConvertTo-Json -Depth 10 |
+                Set-Content (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json')
+            InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force; $script:InstalledCommandOverride = { param($c, $t) if ($c -eq 'winget') { 'winget' } } }
+        }
+    }
+    AfterAll {
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -ErrorAction SilentlyContinue
+        InModuleScope ToolFault { $script:InstalledCommandOverride = $null; Initialize-ToolFaultCatalogIndex -Force }
+    }
+    It 'do not compete with the catalog for a command (scope <_>)' -ForEach 'CurrentUser', 'AllUsers' {
+        Set-SavedSearchResult -Command chrome -Result failed
+        $p = Resolve-ToolFault -Name chrome -Scope $_
+        $p.IsAmbiguous | Should -BeFalse
+        @($p.Steps.Package) | Should -Not -Contain 'Dichromate.Browser'
+        if ($_ -eq 'AllUsers') { $p.Steps.Package | Should -Be 'Google.Chrome' } else { $p.ScopeFallback.AlternateScope | Should -Be 'AllUsers' }
+    }
+    It 'stay available when the user chose them' {
+        Set-SavedSearchResult -Command chrome -Result ok -Preferences @{ chrome = 'dichromate-browser' }
+        (Resolve-ToolFault -Name chrome -Scope AllUsers).Steps[0].Package | Should -Be 'Dichromate.Browser'
+    }
+    It 'keep the trust of a search until they have worked, and let winget choose the architecture' {
+        Set-SavedSearchResult -Command tfunlisted -Result failed
+        $s = (Resolve-ToolFault -Name tfunlisted -Scope CurrentUser).Steps[0]
+        $s.Trust | Should -Be 'Index'
+        $s.Arch | Should -Be 'any'
+        Set-SavedSearchResult -Command tfunlisted -Result ok
+        (Resolve-ToolFault -Name tfunlisted -Scope CurrentUser).Steps[0].Trust | Should -Be 'Catalog'
+    }
+    It 'are not recorded with an architecture nobody checked' {
+        InModuleScope ToolFault {
+            $c = New-ToolFaultSyntheticCandidate -CommandName x -Mechanism winget -Package A.B -DisplayName B -Source winget -Publisher P -ResolverSource Index -Trust Index -Platform (Get-ToolFaultPlatformInfo)
+            $c.Tool.recipes[0].arch | Should -Be 'any'
+            (Get-ToolFaultInstallCommandSpec -Recipe $c.Tool.recipes[0] -Scope CurrentUser -Arch any).Arguments | Should -Not -Contain '--architecture'
+        }
+    }
+}
+
 Describe 'Failure reports' {
     BeforeEach {
         $script:bin = Join-Path $env:TOOLFAULT_DATA_DIR ('bin-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
