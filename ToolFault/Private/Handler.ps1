@@ -255,7 +255,7 @@ function Register-ToolFaultFeedbackProvider {
     $fbInterface = 'System.Management.Automation.Subsystem.Feedback.IFeedbackProvider' -as [type]
     $subMgr = 'System.Management.Automation.Subsystem.SubsystemManager' -as [type]
     if ($null -eq $fbInterface -or $null -eq $subMgr) {
-        Add-ToolFaultTrace 'IFeedbackProvider subsystem not available in this PowerShell host.'
+        Add-ToolFaultTrace 'IFeedbackProvider subsystem not available in this PowerShell host (it needs PowerShell 7.4 or later).'
         return $false
     }
 

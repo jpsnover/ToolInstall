@@ -1,6 +1,21 @@
 # ToolFault root module
 
+# Windows PowerShell 5.1 has no $IsWindows and runs only on Windows; PowerShell 7 defines these as constants.
+if ($PSVersionTable.PSVersion.Major -lt 6) {
+    $script:IsWindows = $true
+    $script:IsMacOS = $false
+    $script:IsLinux = $false
+} elseif ($PSVersionTable.PSVersion -lt [version]'7.4') {
+    throw "ToolFault needs Windows PowerShell 5.1, or PowerShell 7.4 or later. This is $($PSVersionTable.PSVersion)."
+}
+
 $script:ModuleRoot = $PSScriptRoot
+$script:LastFaultError = $null
+$script:LastFailure = $null
+$script:ShippedSetupVersion = $null
+$script:IssueSearchOverride = $null
+$script:GhSignedInOverride = $null
+$script:OpenUrlOverride = $null
 $script:HandlerEnabled = $false
 $script:FeedbackProviderRegistered = $false
 $script:PreviousCommandNotFoundAction = $null
@@ -44,6 +59,7 @@ $script:InstalledCommandOverride = $null
 
 # Load private implementation files in deterministic order
 $privateOrder = @(
+    'Compat.ps1',
     'Audit.ps1',
     'Platform.ps1',
     'Config.ps1',
@@ -53,6 +69,7 @@ $privateOrder = @(
     'Resolvers.ps1',
     'Mechanisms.ps1',
     'Setup.ps1',
+    'Report.ps1',
     'Planner.ps1',
     'Consent.ps1',
     'Handler.ps1'

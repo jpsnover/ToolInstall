@@ -18,6 +18,7 @@ function Set-ToolFaultConfig {
         [hashtable]$LlmConfig,
         [ValidateSet('Prompt', 'Skip')][string]$Setup,
         [bool]$SetupHints,
+        [ValidateSet('Prompt', 'Off')][string]$IssueReports,
         [switch]$Reset
     )
 
@@ -44,6 +45,7 @@ function Set-ToolFaultConfig {
     if ($PSBoundParameters.ContainsKey('NeverFault'))              { $cfg['NeverFault']              = @($NeverFault) }
     if ($PSBoundParameters.ContainsKey('Setup'))                   { $cfg['Setup']                   = $Setup }
     if ($PSBoundParameters.ContainsKey('SetupHints'))              { $cfg['SetupHints']              = $SetupHints }
+    if ($PSBoundParameters.ContainsKey('IssueReports'))            { $cfg['IssueReports']            = $IssueReports }
     if ($PSBoundParameters.ContainsKey('LlmConfig'))               { $cfg['LlmConfig']               = $LlmConfig }
 
     if ($PSBoundParameters.ContainsKey('AddNeverFault')) {

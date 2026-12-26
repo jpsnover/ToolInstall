@@ -31,6 +31,7 @@ function Write-ToolFaultAuditEntry {
         [int]$DurationMs = 0
     )
 
+    $script:LastFaultError = $ErrorMessage
     try {
         $dataDir = Get-ToolFaultDataDir
         if (-not (Test-Path -LiteralPath $dataDir)) {
@@ -90,7 +91,7 @@ function Read-ToolFaultAuditEntries {
     }
 
     $entries = [System.Collections.Generic.List[psobject]]::new()
-    foreach ($line in (Get-Content -LiteralPath $auditPath -ErrorAction SilentlyContinue)) {
+    foreach ($line in (Get-Content -LiteralPath $auditPath -Encoding utf8 -ErrorAction SilentlyContinue)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         try {
             $obj = $line | ConvertFrom-Json -ErrorAction Stop

@@ -59,6 +59,7 @@ function Get-ToolFaultDefaultConfig {
         NeverFault              = @()
         Setup                   = 'Prompt'
         SetupHints              = $true
+        IssueReports            = 'Prompt'
         LlmConfig               = @{
             Provider     = $null
             Endpoint     = $null
@@ -73,7 +74,7 @@ function Get-ToolFaultUserConfigRaw {
     $path = Get-ToolFaultConfigPath
     if (Test-Path -LiteralPath $path) {
         try {
-            $loaded = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+            $loaded = ConvertFrom-ToolFaultJsonHashtable -Json (Get-Content -LiteralPath $path -Raw -Encoding utf8 -ErrorAction Stop)
             foreach ($k in $loaded.Keys) {
                 if ($defaults.Contains($k)) {
                     $defaults[$k] = $loaded[$k]
@@ -92,7 +93,7 @@ function Get-ToolFaultEnterprisePolicy {
         return $null
     }
     try {
-        $pol = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $pol = ConvertFrom-ToolFaultJsonHashtable -Json (Get-Content -LiteralPath $path -Raw -Encoding utf8 -ErrorAction Stop)
         return $pol
     } catch {
         Add-ToolFaultTrace "Failed reading enterprise policy at '$path': $($_.Exception.Message)"
@@ -112,6 +113,7 @@ function Get-ToolFaultEffectiveConfig {
     $policyApplied = $false
     $allowedSources = $null
     $denyCommands = @()
+    $issuesForbidden = $false
 
     if ($null -ne $policy) {
         $policyApplied = $true
@@ -139,6 +141,11 @@ function Get-ToolFaultEffectiveConfig {
             if ($cfg['AutoConsent'] -eq 'AllUsers') {
                 $cfg['AutoConsent'] = 'CurrentUser'
             }
+        }
+
+        if ($policy.ContainsKey('ForbidIssueReports') -and [bool]$policy['ForbidIssueReports']) {
+            $issuesForbidden = $true
+            $cfg['IssueReports'] = 'Off'
         }
 
         if ($policy.ContainsKey('ForbidLlmArguments') -and [bool]$policy['ForbidLlmArguments']) {
@@ -182,6 +189,8 @@ function Get-ToolFaultEffectiveConfig {
         MaxDepth                = [int]$cfg['MaxDepth']
         NeverFault              = @($cfg['NeverFault'])
         SetupHints              = [bool]$cfg['SetupHints']
+        IssueReports            = if ([string]$cfg['IssueReports'] -eq 'Off') { 'Off' } else { 'Prompt' }
+        IssueReportsForbidden   = $issuesForbidden
         Setup                   = if ([string]$cfg['Setup'] -in @('Prompt', 'Skip')) { [string]$cfg['Setup'] } else { 'Prompt' }
         LlmConfig               = $cfg['LlmConfig']
         PolicyApplied           = $policyApplied

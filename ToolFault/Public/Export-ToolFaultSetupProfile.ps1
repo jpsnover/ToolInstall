@@ -8,6 +8,6 @@ function Export-ToolFaultSetupProfile {
     $data = Get-ToolFaultSetupProfileData
     $doc = [ordered]@{ schema = 1; kind = 'ToolFaultSetupProfile'; answers = $data }
     if ($PSCmdlet.ShouldProcess($Path, 'Export setup profile')) {
-        $doc | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $Path -Encoding utf8
+        Write-ToolFaultUtf8File -Path $Path -Text ($doc | ConvertTo-Json -Depth 5)
     }
 }

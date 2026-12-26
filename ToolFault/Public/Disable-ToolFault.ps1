@@ -30,8 +30,9 @@ function Disable-ToolFault {
 
     if ($Persist -and -not [string]::IsNullOrWhiteSpace($PROFILE) -and (Test-Path -LiteralPath $PROFILE)) {
         if ($PSCmdlet.ShouldProcess($PROFILE, 'Remove ToolFault startup line from PowerShell profile')) {
-            $lines = Get-Content -LiteralPath $PROFILE -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '# ToolFault' }
-            Set-Content -LiteralPath $PROFILE -Value $lines -Encoding utf8
+            $file = Read-ToolFaultProfileFile -Path $PROFILE
+            $lines = @($file.Lines | Where-Object { $_ -notmatch '# ToolFault' })
+            Write-ToolFaultProfileFile -Path $PROFILE -Lines $lines -Encoding $file.Encoding
         }
     }
     if ($Persist) {

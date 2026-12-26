@@ -1,17 +1,19 @@
 @{
     RootModule        = 'ToolFault.psm1'
-    ModuleVersion     = '0.2.0'
+    ModuleVersion     = '0.3.0'
     GUID              = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f8a7b6c5d'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
     Copyright         = '(c) 2026 Jeffrey Snover. MIT License.'
-    Description       = 'PowerShell 7 module that treats a missing command as a page fault: resolves a catalog or index recipe, prompts for consent, installs dependencies and the tool, refreshes PATH, verifies the binary, and resumes execution.'
-    PowerShellVersion = '7.4'
-    CompatiblePSEditions = @('Core')
+    Description       = 'PowerShell module (Windows PowerShell 5.1 and PowerShell 7) that treats a missing command as a page fault: resolves a catalog or index recipe, prompts for consent, installs dependencies and the tool, refreshes PATH, verifies the binary, and resumes execution.'
+    PowerShellVersion = '5.1'
+    DotNetFrameworkVersion = '4.7.1'
+    CompatiblePSEditions = @('Desktop', 'Core')
     FunctionsToExport = @(
         'Enable-ToolFault',
         'Disable-ToolFault',
         'Invoke-ToolFault',
+        'Install-Tool',
         'Resolve-ToolFault',
         'Get-ToolFaultRecipe',
         'Find-ToolFaultRecipe',
@@ -19,6 +21,8 @@
         'Export-ToolFaultRecipe',
         'Update-ToolFaultCatalog',
         'Get-ToolFaultHistory',
+        'Get-ToolFaultFailure',
+        'Submit-ToolFaultIssue',
         'Get-ToolFaultConfig',
         'Set-ToolFaultConfig',
         'Register-ToolFaultResolver',
@@ -43,6 +47,7 @@
         'Catalog\windows.setup.json',
         'Private\Audit.ps1',
         'Private\Catalog.ps1',
+        'Private\Compat.ps1',
         'Private\Config.ps1',
         'Private\Consent.ps1',
         'Private\Handler.ps1',
@@ -50,6 +55,7 @@
         'Private\PathManager.ps1',
         'Private\Planner.ps1',
         'Private\Platform.ps1',
+        'Private\Report.ps1',
         'Private\Resolvers.ps1',
         'Private\Setup.ps1',
         'Private\Typo.ps1',
@@ -59,24 +65,27 @@
         'Public\Export-ToolFaultSetupProfile.ps1',
         'Public\Find-ToolFaultRecipe.ps1',
         'Public\Get-ToolFaultConfig.ps1',
+        'Public\Get-ToolFaultFailure.ps1',
         'Public\Get-ToolFaultHistory.ps1',
         'Public\Get-ToolFaultRecipe.ps1',
         'Public\Get-ToolFaultSetup.ps1',
         'Public\Get-ToolFaultSetupProfile.ps1',
         'Public\Import-ToolFaultSetupProfile.ps1',
+        'Public\Install-Tool.ps1',
         'Public\Invoke-ToolFault.ps1',
         'Public\Invoke-ToolFaultSetup.ps1',
         'Public\Register-ToolFaultResolver.ps1',
         'Public\Resolve-ToolFault.ps1',
         'Public\Set-ToolFaultConfig.ps1',
         'Public\Set-ToolFaultSetupProfile.ps1',
+        'Public\Submit-ToolFaultIssue.ps1',
         'Public\Test-ToolFaultRecipe.ps1',
         'Public\Update-ToolFaultCatalog.ps1'
     )
     PrivateData       = @{
         PSData = @{
-            Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolFault', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.2.0: 90 more catalog tools (290 total: AI coding CLIs including Qwen, Kimi, GLM, MiniMax and DeepSeek agents, plus security, data and Sysinternals tools); Enter installs at once during the auto-consent countdown; portable winget packages now install for all users from an administrator terminal; a winget abort, checksum mismatch or download failure no longer blocks a recipe; fixed a crash when an installed tool could not be located. Also includes 0.1.1: install progress and faster startup.'
+            Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolFault', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
+            ReleaseNotes = '0.3.0: runs on Windows PowerShell 5.1 as well as PowerShell 7.4 and later; Install-Tool installs catalog tools by id without prompts; in an administrator session a missing winget is added automatically, and otherwise ToolFault explains how to add it; failures can be reported as GitHub issues after you review the text (Get-ToolFaultFailure, Submit-ToolFaultIssue); catalog files carry their own version; a package manager that cannot start no longer blocks a recipe; profile edits keep the file encoding.'
         }
     }
 }

@@ -12,6 +12,11 @@ function Enable-ToolFault {
     Initialize-ToolFaultCatalogIndex
 
     if ($SuggestOnly) {
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            # Feedback providers do not exist here. Change nothing, and never persist a line that cannot work.
+            Write-Error 'ToolFault: -SuggestOnly needs PowerShell 7.4 or later. In Windows PowerShell, use Enable-ToolFault without it.'
+            return
+        }
         if ($PSCmdlet.ShouldProcess('FeedbackProvider subsystem', 'Register ToolFault suggest-only feedback provider')) {
             if ($script:HandlerEnabled) {
                 Disable-ToolFault -Confirm:$false
@@ -109,12 +114,14 @@ function Add-ToolFaultProfileLine {
     $line = "Import-Module ToolFault; $enableCmd $marker"
 
     if (Test-Path -LiteralPath $profilePath) {
-        $content = Get-Content -LiteralPath $profilePath -Raw -ErrorAction SilentlyContinue
-        if ($content -match [regex]::Escape($marker)) {
-            $updated = [regex]::Replace($content, "(?m)^.*$([regex]::Escape($marker)).*$", $line)
-            Set-Content -LiteralPath $profilePath -Value $updated -Encoding utf8
-            return
-        }
+        $file = Read-ToolFaultProfileFile -Path $profilePath
+        $found = $false
+        $lines = @(foreach ($l in $file.Lines) {
+            if ($l.Contains($marker)) { $found = $true; $line } else { $l }
+        })
+        if (-not $found) { $lines += $line }
+        Write-ToolFaultProfileFile -Path $profilePath -Lines $lines -Encoding $file.Encoding
+        return
     }
-    Add-Content -LiteralPath $profilePath -Value $line -Encoding utf8
+    Write-ToolFaultProfileFile -Path $profilePath -Lines @($line) -Encoding ([System.Text.UTF8Encoding]::new($false))
 }

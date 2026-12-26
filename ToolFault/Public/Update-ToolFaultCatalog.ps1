@@ -21,7 +21,7 @@ function Update-ToolFaultCatalog {
             if ($SourceUri -notmatch '^https://') {
                 throw 'Catalog updates over network must use HTTPS.'
             }
-            Invoke-WebRequest -Uri $SourceUri -OutFile $tmpFile -TimeoutSec 60 -ErrorAction Stop
+            Save-ToolFaultWebFile -Uri $SourceUri -OutFile $tmpFile
         } elseif (Test-Path -LiteralPath $SourceUri -PathType Leaf) {
             Copy-Item -LiteralPath $SourceUri -Destination $tmpFile -Force
         } else {
@@ -47,7 +47,7 @@ function Update-ToolFaultCatalog {
         }
 
         # Validate catalog schema
-        $parsed = Get-Content -LiteralPath $tmpFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $parsed = Get-Content -LiteralPath $tmpFile -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         if ($parsed.schema -ne 1 -or $null -eq $parsed.tools -or @($parsed.tools).Count -eq 0) {
             throw 'Invalid ToolFault catalog schema: expected schema=1 and non-empty tools array.'
         }
@@ -64,6 +64,7 @@ function Update-ToolFaultCatalog {
         return [pscustomobject]@{
             Updated   = $true
             OS        = $targetOS
+            Version   = $parsed.version
             Generated = $parsed.generated
             ToolCount = @($parsed.tools).Count
             Path      = $destPath

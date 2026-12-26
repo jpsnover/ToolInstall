@@ -5,7 +5,7 @@ function Import-ToolFaultSetupProfile {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory, Position = 0)][string]$Path, [switch]$Replace)
-    $doc = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
+    $doc = ConvertFrom-ToolFaultJsonHashtable -Json (Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop)
     if ($doc.kind -ne 'ToolFaultSetupProfile' -or $doc.answers -isnot [System.Collections.IDictionary]) {
         throw "'$Path' is not a ToolFault setup profile."
     }

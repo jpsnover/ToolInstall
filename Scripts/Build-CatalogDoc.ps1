@@ -13,7 +13,7 @@ $sb = [System.Text.StringBuilder]::new()
 
 $null = $sb.AppendLine('# ToolFault Shipped Catalog (Windows)')
 $null = $sb.AppendLine()
-$null = $sb.AppendLine("Generated from ``Catalog/windows.json`` (schema $($data.schema), date $($data.generated)).")
+$null = $sb.AppendLine("Generated from ``Catalog/windows.json`` (version $($data.version), schema $($data.schema), date $($data.generated)).")
 $null = $sb.AppendLine()
 $null = $sb.AppendLine("$($data.description)")
 $null = $sb.AppendLine()

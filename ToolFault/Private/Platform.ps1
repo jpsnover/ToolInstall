@@ -145,6 +145,16 @@ function Get-ToolFaultPlatformInfo {
     $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
     $osArch = ConvertFrom-ToolFaultArchitectureEnum ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)
     $procArch = ConvertFrom-ToolFaultArchitectureEnum ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)
+    if ($PSVersionTable.PSVersion.Major -lt 6) {
+        # Under emulation .NET Framework reports the emulated architecture as the OS architecture.
+        # The machine environment block in the registry holds the real one.
+        $machineArch = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE
+        switch ($machineArch) {
+            'ARM64' { $osArch = 'arm64' }
+            'AMD64' { $osArch = 'x64' }
+            'x86'   { $osArch = 'x86' }
+        }
+    }
     $nativeArch = $osArch
 
     $osVersion = [System.Environment]::OSVersion.Version.ToString()
@@ -341,9 +351,9 @@ function Resolve-ToolFaultLauncherTarget {
     for ($hop = 0; $hop -lt 8; $hop++) {
         $item = Get-Item -LiteralPath $current -Force -ErrorAction SilentlyContinue
         if ($null -eq $item) { break }
-        if ($item.LinkTarget) {
+        $target = Get-ToolFaultLinkTarget -Item $item
+        if ($target) {
             $isLauncher = $true
-            $target = $item.LinkTarget
             if (-not [System.IO.Path]::IsPathRooted($target)) {
                 $target = Join-Path (Split-Path -Parent $current) $target
             }
@@ -363,7 +373,7 @@ function Resolve-ToolFaultLauncherTarget {
     if ($ext -eq '.exe') {
         $shimFile = Join-Path $dir "$base.shim"
         if (Test-Path -LiteralPath $shimFile) {
-            $shimContent = Get-Content -LiteralPath $shimFile -ErrorAction SilentlyContinue
+            $shimContent = Get-Content -LiteralPath $shimFile -Encoding utf8 -ErrorAction SilentlyContinue
             foreach ($line in $shimContent) {
                 if ($line -match '^\s*path\s*=\s*"?([^"]+)"?\s*$') {
                     $shimTarget = $Matches[1].Trim()

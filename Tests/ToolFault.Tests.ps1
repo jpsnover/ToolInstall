@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 5.1
 # Pester 5+ tests for the ToolFault module. Nothing here touches a real package manager:
 # installs go through $script:ProcessRunnerOverride, prompts through $script:ConsoleAdapter,
 # and all user state lives under TestDrive via TOOLFAULT_DATA_DIR / TOOLFAULT_POLICY_PATH.
@@ -10,6 +10,13 @@ BeforeAll {
     $env:TOOLFAULT_POLICY_PATH = Join-Path $env:TOOLFAULT_DATA_DIR 'no-policy.json'
     New-Item -ItemType Directory -Path $env:TOOLFAULT_DATA_DIR -Force | Out-Null
     Import-Module $ModulePath -Force
+    # No test may search GitHub, sign in or open a browser.
+    function Block-ToolFaultIssueTraffic {
+        InModuleScope ToolFault {
+            $script:IssueSearchOverride = { $null }; $script:GhSignedInOverride = $false; $script:OpenUrlOverride = { throw 'a test opened a browser' }
+        }
+    }
+    Block-ToolFaultIssueTraffic
 
     # Builds a console adapter that answers ReadLine from a queue and reports keys from another queue.
     function New-FakeConsole {
@@ -94,11 +101,12 @@ Describe 'Module surface' {
             'Find-ToolFaultRecipe', 'Test-ToolFaultRecipe', 'Export-ToolFaultRecipe', 'Update-ToolFaultCatalog',
             'Get-ToolFaultHistory', 'Get-ToolFaultConfig', 'Set-ToolFaultConfig', 'Register-ToolFaultResolver',
             'Get-ToolFaultSetup', 'Invoke-ToolFaultSetup', 'Get-ToolFaultSetupProfile', 'Set-ToolFaultSetupProfile',
-            'Export-ToolFaultSetupProfile', 'Import-ToolFaultSetupProfile'
+            'Export-ToolFaultSetupProfile', 'Import-ToolFaultSetupProfile', 'Install-Tool', 'Get-ToolFaultFailure', 'Submit-ToolFaultIssue'
         (Get-Command -Module ToolFault).Name | Sort-Object | Should -Be ($expected | Sort-Object)
     }
     It 'does not hook CommandNotFoundAction on import' {
         Import-Module $ModulePath -Force
+        Block-ToolFaultIssueTraffic
         InModuleScope ToolFault { $script:HandlerEnabled | Should -BeFalse }
     }
     It 'parses every script file without errors' {
@@ -231,7 +239,9 @@ Describe 'Platform fit' {
     }
     It 'reports the OS architecture, not the process architecture' {
         InModuleScope ToolFault {
-            (Get-ToolFaultPlatformInfo).NativeArch | Should -Be ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())
+            (Get-ToolFaultPlatformInfo).NativeArch | Should -Be (Confirm-ToolFaultNativeArch).NativeArch
+            $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+            (Get-ToolFaultPlatformInfo -Refresh).NativeArch | Should -Be @{ AMD64 = 'x64'; ARM64 = 'arm64'; x86 = 'x86' }[$machine]
         }
     }
     It 'filters out recipes whose minOS is above this build' {
@@ -245,7 +255,8 @@ Describe 'Platform fit' {
 
 Describe 'Planning' {
     BeforeEach {
-        InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) $null } }
+        # A clean machine: nothing but winget, which comes with Windows.
+        InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) if ($c -eq 'winget') { 'C:\fake\winget.exe' } } }
     }
     AfterEach {
         InModuleScope ToolFault { $script:InstalledCommandOverride = $null }
@@ -264,6 +275,39 @@ Describe 'Planning' {
     It 'skips dependencies that are already installed' {
         InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) if ($c -in 'node', 'npm', 'npx', 'winget') { "C:\fake\$c.exe" } } }
         (Resolve-ToolFault -Name tsc).Steps.Package | Should -Be @('typescript')
+    }
+    It 'adds winget first in an administrator session, unless policy leaves out its source' {
+        InModuleScope ToolFault {
+            $script:InstalledCommandOverride = { param($c, $t) $null }
+            $was = $script:CachedPlatformInfo.IsElevated
+            $script:CachedPlatformInfo.IsElevated = $true
+            try {
+                (Resolve-ToolFault -Name wt -Scope CurrentUser).Steps.Mechanism | Should -Be @('winget-bootstrap', 'winget')
+                (Resolve-ToolFault -Name tsc).Steps.Mechanism | Should -Be @('winget-bootstrap', 'winget', 'npm')
+                (Resolve-ToolFault -Name winget).Steps.Mechanism | Should -Be 'winget-bootstrap'
+                $cfg = Get-ToolFaultEffectiveConfig -Refresh
+                $cfg.PolicyAllowedSources = @('winget')
+                $plan = New-ToolFaultPlan -Commands wt -Scope CurrentUser -Config $cfg
+                $plan.CanProceed | Should -BeFalse
+                $plan.Reason | Should -Match 'needs winget'
+            } finally { $script:CachedPlatformInfo.IsElevated = $was; $null = Get-ToolFaultEffectiveConfig -Refresh }
+        }
+    }
+    It 'the script that adds winget parses' {
+        InModuleScope ToolFault {
+            $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseInput((Get-ToolFaultWingetBootstrapScript), [ref]$null, [ref]$errs)
+            $errs | Should -BeNullOrEmpty
+        }
+    }
+    It 'stops with a way forward when winget itself is missing' {
+        InModuleScope ToolFault { $script:CachedPlatformInfo.IsElevated = $false; $script:InstalledCommandOverride = { param($c, $t) $null } }
+        foreach ($cmd in 'wt', 'tsc', 'winget') {
+            $plan = Resolve-ToolFault -Name $cmd
+            $plan.CanProceed | Should -BeFalse -Because $cmd
+            $plan.FailureNote | Should -Match 'Repair-WinGetPackageManager' -Because $cmd
+        }
+        (Resolve-ToolFault -Name wt).Reason | Should -Match "^Installing 'wt' needs winget"
     }
     It 'detects dependency cycles' {
         $a = [ordered]@{ id = 'cyc-a'; name = 'A'; commands = @('cyca'); verify = @{ type = 'exists' }; recipes = @(@{ mechanism = 'winget'; package = 'Test.A'; requires = @('cyc-b'); arch = @('any'); scopes = @('CurrentUser') }) }
@@ -439,6 +483,28 @@ Describe 'Fault path end to end' {
         $h = @(Get-ToolFaultHistory) | Select-Object -Last 1
         $h.command | Should -Be 'tfdemo'
         $h.result | Should -Be 'Ok'
+    }
+
+    It 'blames neither the recipe nor a tool called "the" when the package manager cannot start' {
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolFault -Parameters @{ C = $c } {
+            $script:ConsoleAdapter = $C
+            $script:ProcessRunnerOverride = $null
+            $real = Invoke-ToolFaultProcess -FilePath 'tf-no-such-program.exe'
+            $real.NotStarted | Should -BeTrue
+            $script:ProcessRunnerOverride = { $real }.GetNewClosure()
+        }
+        { Invoke-ToolFault -Name tfdemo -WarningVariable w -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+        (@(Get-ToolFaultHistory) | Select-Object -Last 1).error | Should -Match 'winget could not be started'
+        ($c.State.Output -join "`n") | Should -Not -Match 'Did you mean'
+        (Resolve-ToolFault -Name tfdemo).CanProceed | Should -BeTrue
+    }
+    It 'reads a missing tool from an error only when the error names one' {
+        InModuleScope ToolFault {
+            Find-ToolFaultMissingDependencyFromStderr -StdErr 'The system cannot find the file specified.' | Should -BeNullOrEmpty
+            Find-ToolFaultMissingDependencyFromStderr -StdErr "could not find 'cmake'" | Should -Be 'cmake'
+            Find-ToolFaultMissingDependencyFromStderr -StdErr 'unable to find git in PATH' | Should -Be 'git'
+        }
     }
 
     It 'throws CommandNotFoundException when the user declines' {
@@ -660,7 +726,7 @@ Describe 'Export-ToolFaultRecipe' {
 BeforeDiscovery {
     # -Skip conditions are evaluated at discovery, before any BeforeAll runs.
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    $hostPath = [Environment]::ProcessPath
+    $hostPath = (Get-Process -Id $PID).Path
     $hostProtected = @($env:windir, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ -and $hostPath.StartsWith($_.TrimEnd('') + '', [StringComparison]::OrdinalIgnoreCase) }
     $hostProtected = [bool]$hostProtected
     $hasWingetPackage = [bool](Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction Ignore)
@@ -959,7 +1025,7 @@ Describe 'Post-install setup' {
         BeforeAll {
             $script:gitPlan = {
                 InModuleScope ToolFault {
-                    $script:InstalledCommandOverride = { param($c, $t) $null }
+                    $script:InstalledCommandOverride = { param($c, $t) if ($c -eq 'winget') { 'C:\fake\winget.exe' } }
                     try { New-ToolFaultPlan -Commands git -Scope AllUsers } finally { $script:InstalledCommandOverride = $null }
                 }
             }
@@ -972,7 +1038,7 @@ Describe 'Post-install setup' {
             $text | Should -Match 'then: set your commit identity'
             $text | Should -Match 'Ada Lovelace'
             $text | Should -Match 'visible to others'
-            $ghPlan = InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) $null }; try { New-ToolFaultPlan -Commands gh -Scope AllUsers } finally { $script:InstalledCommandOverride = $null } }
+            $ghPlan = InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) if ($c -eq 'winget') { 'C:\fake\winget.exe' } }; try { New-ToolFaultPlan -Commands gh -Scope AllUsers } finally { $script:InstalledCommandOverride = $null } }
             (InModuleScope ToolFault -Parameters @{ P = $ghPlan } { Format-ToolFaultPlanSummary -Plan $P }) | Should -Match 'later: sign in to GitHub'
         }
         It '[E] edits the answers and [K] skips setup' {
@@ -1110,7 +1176,7 @@ Describe 'Post-install setup' {
             $fake = New-FakeRunner -BinDir $bin
             $c = New-FakeConsole -Answers @('y')
             InModuleScope ToolFault -Parameters @{ C = $c; R = $fake.Runner } {
-                $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R; $script:InstalledCommandOverride = { param($cm, $t) $null }
+                $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R; $script:InstalledCommandOverride = { param($cm, $t) if ($cm -eq 'winget') { 'C:\fake\winget.exe' } }
             }
             try {
                 $r = Invoke-ToolFault -Name tfdemo
@@ -1213,7 +1279,7 @@ Describe 'Standard users and elevation' {
             param($Type, $Cmd, $Scope)
             InModuleScope ToolFault -Parameters @{ T = $Type; C = $Cmd; S = $Scope } {
                 $script:ElevationTypeOverride = $T
-                $script:InstalledCommandOverride = { param($c, $t) $null }
+                $script:InstalledCommandOverride = { param($c, $t) if ($c -eq 'winget') { 'C:\fake\winget.exe' } }
                 $script:SetupCommandOverride = { param($c, $a) [pscustomobject]@{ ExitCode = 1; StdOut = ''; StdErr = '' } }
                 try {
                     $plat = Get-ToolFaultPlatformInfo -Refresh
@@ -1287,7 +1353,7 @@ Describe 'Install progress' {
 
     It 'cleans a package manager line for the bar' {
         InModuleScope ToolFault {
-            Format-ToolFaultProgressLine -Line "`e[32m  Successfully verified installer hash`e[0m" | Should -Be 'Successfully verified installer hash'
+            Format-ToolFaultProgressLine -Line "$([char]27)[32m  Successfully verified installer hash$([char]27)[0m" | Should -Be 'Successfully verified installer hash'
             Format-ToolFaultProgressLine -Line ' - ' | Should -BeNullOrEmpty
             Format-ToolFaultProgressLine -Line '\' | Should -BeNullOrEmpty
             (Format-ToolFaultProgressLine -Line ('x' * 200)).Length | Should -Be 90
@@ -1358,13 +1424,380 @@ Describe 'Install progress' {
     }
 }
 
+Describe 'Windows PowerShell and PowerShell 7 compatibility' {
+    It 'keeps module files ASCII, because Windows PowerShell reads files without a BOM as ANSI' {
+        Get-ChildItem (Join-Path $RepoRoot 'ToolFault') -Recurse -Include *.ps1, *.psm1, *.psd1 | ForEach-Object {
+            [regex]::IsMatch([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($_.FullName)), '[^\x00-\x7F]') | Should -BeFalse -Because $_.Name
+        }
+    }
+    It 'passes awkward arguments to a process unchanged, directly and as one command line' {
+        $echo = Join-Path $env:TOOLFAULT_DATA_DIR 'echo args.ps1'
+        Set-Content -LiteralPath $echo -Value 'foreach ($a in $args) { "<$a>" }'
+        InModuleScope ToolFault -Parameters @{ Echo = $echo } {
+            $values = @('plain', 'two words', 'q"uote', 'trail\', 'sp trail\', 'back\"slash', 'a\\b c')
+            $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Echo) + $values
+            $expected = @($values | ForEach-Object { "<$_>" })
+            $r = Invoke-ToolFaultProcess -FilePath (Get-ToolFaultHostPath) -Arguments $all
+            @($r.StdOut.Trim() -split '\r?\n') | Should -Be $expected
+            $psi = [System.Diagnostics.ProcessStartInfo]::new((Get-ToolFaultHostPath))
+            $psi.Arguments = ConvertTo-ToolFaultCommandLine -Arguments $all
+            $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true
+            $p = [System.Diagnostics.Process]::Start($psi)
+            @($p.StandardOutput.ReadToEnd().Trim() -split '\r?\n') | Should -Be $expected
+        }
+    }
+    It 'lets only the current user open the elevation pipe' {
+        InModuleScope ToolFault {
+            $server = New-ToolFaultPipeServer -Name ('tf-test-' + [guid]::NewGuid().ToString('N'))
+            try {
+                $acl = if ($PSVersionTable.PSVersion.Major -lt 6) { $server.GetAccessControl() } else { [System.IO.Pipes.PipesAclExtensions]::GetAccessControl($server) }
+                $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+                $rules.Count | Should -Be 1
+                $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+                $rules[0].IdentityReference.Value | Should -BeIn @($id.User.Value, $id.Owner.Value)
+            } finally { $server.Dispose() }
+        }
+    }
+    It 'reads JSON into nested hashtables and round-trips non-ASCII setup answers' {
+        $name = 'Jos' + [char]0xE9
+        InModuleScope ToolFault -Parameters @{ N = $name } {
+            $h = ConvertFrom-ToolFaultJsonHashtable -Json '{"a":{"b":[1]},"e":[],"n":null}'
+            $h['a'] | Should -BeOfType [System.Collections.IDictionary]
+            , $h['a']['b'] | Should -BeOfType [array]
+            , $h['e'] | Should -BeOfType [array]
+            $h.ContainsKey('n') | Should -BeTrue
+        }
+        $out = Join-Path $env:TOOLFAULT_DATA_DIR 'exported.json'
+        try {
+            Set-ToolFaultSetupProfile -Value @{ 'test.name' = $name }
+            (Get-ToolFaultSetupProfile | Out-String) | Should -Match $name
+            Export-ToolFaultSetupProfile -Path $out
+            [IO.File]::ReadAllBytes($out)[0] | Should -Be 0x7B   # no BOM
+            Set-ToolFaultSetupProfile -Remove 'test.name'
+            Import-ToolFaultSetupProfile -Path $out
+            InModuleScope ToolFault { (Get-ToolFaultSetupProfileData)['test.name'] } | Should -Be $name
+        } finally { Set-ToolFaultSetupProfile -Remove 'test.name' }
+    }
+    It 'keeps a profile''s encoding and bytes when it edits the managed block' {
+        $old = $env:TOOLFAULT_PROFILE_PATH
+        $env:TOOLFAULT_PROFILE_PATH = Join-Path $env:TOOLFAULT_DATA_DIR 'enc-profile.ps1'
+        try {
+            $text = '# caf' + [char]0xE9 + "`r`n"
+            $latin = [Text.Encoding]::GetEncoding(28591)
+            foreach ($enc in [Text.UTF8Encoding]::new($false), [Text.UTF8Encoding]::new($true), [Text.UnicodeEncoding]::new($false, $true), $latin) {
+                [IO.File]::WriteAllText($env:TOOLFAULT_PROFILE_PATH, $text, $enc)
+                $before = [IO.File]::ReadAllBytes($env:TOOLFAULT_PROFILE_PATH)
+                InModuleScope ToolFault {
+                    Set-ToolFaultProfileBlock -Lines @('Get-Date') | Should -BeTrue
+                    Test-ToolFaultProfileBlockLine -Line 'Get-Date' | Should -BeTrue
+                    Set-ToolFaultProfileBlock -Lines @() | Should -BeTrue
+                }
+                [IO.File]::ReadAllBytes($env:TOOLFAULT_PROFILE_PATH) | Should -Be $before
+            }
+        } finally { $env:TOOLFAULT_PROFILE_PATH = $old }
+    }
+    It 'says -SuggestOnly is unavailable in Windows PowerShell and changes nothing' -Skip:($PSVersionTable.PSVersion.Major -ge 6) {
+        Enable-ToolFault -SuggestOnly -ErrorAction SilentlyContinue -ErrorVariable err
+        "$err" | Should -Match 'needs PowerShell 7\.4'
+        InModuleScope ToolFault { $script:HandlerEnabled | Should -BeFalse }
+    }
+}
+
+Describe 'Install-Tool' {
+    BeforeEach {
+        $script:bin = Join-Path $env:TOOLFAULT_DATA_DIR ('bin-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:extra = @(foreach ($n in 'one', 'two') {
+            [ordered]@{
+                id = "tf$n"; name = "TF $n"; category = 'test'; commands = @('tfdemo', 'tfshared'); commandsSource = 'curated'
+                verify = @{ type = 'exists'; command = 'tfdemo' }
+                recipes = @(@{ mechanism = 'winget'; package = "Test.$n"; source = 'winget'; requires = @(); arch = @('any'); scopes = @('AllUsers'); minOS = $null
+                    path = @{ hints = @($bin); persist = 'installer' } })
+                observations = @()
+            }
+        })
+        Set-DemoLearnedCatalog -BinDir $bin -ExtraTools $extra
+        $script:fake = New-FakeRunner -BinDir $bin
+        $script:con = New-FakeConsole   # no answers: any prompt would decline
+        $script:pathBefore = $env:PATH
+        InModuleScope ToolFault -Parameters @{ R = $fake.Runner; C = $con } {
+            $script:ProcessRunnerOverride = $R; $script:ConsoleAdapter = $C
+            $script:InstalledCommandOverride = { param($c, $t) $null }
+        }
+    }
+    AfterEach {
+        $env:PATH = $pathBefore
+        InModuleScope ToolFault { $script:ProcessRunnerOverride = $null; $script:InstalledCommandOverride = $null; $script:ConsoleAdapter = $null }
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR '*') -Include learned.json, config.json, no-policy.json -ErrorAction SilentlyContinue
+        InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force; $null = Get-ToolFaultEffectiveConfig -Refresh }
+    }
+
+    It 'installs exactly the named tools without a prompt, although they share a command' {
+        $r = @(Install-Tool -ID tfdemo, tfone, tftwo -WarningAction SilentlyContinue)
+        $r.Id | Should -Be @('tfdemo', 'tfone', 'tftwo')
+        $r.Status | Should -Be @('Installed', 'Installed', 'Installed')
+        $con.State.Prompts.Count | Should -Be 0
+        $pk = @($fake.Log | ForEach-Object { $_.Arguments } | Where-Object { $_ -like 'Test.*' })
+        $pk | Should -Be @('Test.TfDemo', 'Test.one', 'Test.two')
+        $h = @(Get-ToolFaultHistory -Last 1)
+        $h[0].consentMode | Should -Be 'Explicit'
+        InModuleScope ToolFault { Get-ToolFaultLearnedPreference -Command tfdemo } | Should -BeNullOrEmpty
+    }
+    It 'works in a non-interactive session' {
+        $quiet = New-FakeConsole -Interactive $false
+        InModuleScope ToolFault -Parameters @{ C = $quiet } { $script:ConsoleAdapter = $C }
+        (Install-Tool tfdemo).Status | Should -Be 'Installed'
+    }
+    It 'uses the other scope with a warning, unless -Scope was given' {
+        $r = Install-Tool tfone -WarningVariable w -WarningAction SilentlyContinue
+        $r.Scope | Should -Be 'AllUsers'
+        "$w" | Should -Match 'does not support CurrentUser scope; using AllUsers'
+        $fake.Log.Clear()
+        Install-Tool tftwo -Scope CurrentUser -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
+        "$e" | Should -Match "Available in 'AllUsers' scope"
+        $fake.Log.Count | Should -Be 0
+    }
+    It 'reports an unknown id and still installs the rest' {
+        $r = @('nosuchtool', 'tfshared', 'tfdemo' | Install-Tool -ErrorAction SilentlyContinue -ErrorVariable e)
+        $r.Id | Should -Be @('tfdemo')
+        "$e" | Should -Match "no catalog tool has the id 'nosuchtool'"
+        "$e" | Should -Match "'tfshared'; use one of these ids: tfone, tftwo"
+    }
+    It 'accepts a command name that only one tool provides' {
+        (Install-Tool tfdemo2).Id | Should -Be 'tfdemo'
+    }
+    It 'tries again after an earlier failure' {
+        $failing = New-FakeRunner -BinDir $bin -InstallExit 1603
+        InModuleScope ToolFault -Parameters @{ R = $failing.Runner } { $script:ProcessRunnerOverride = $R }
+        Install-Tool tfdemo -Scope CurrentUser -ErrorAction SilentlyContinue -WarningAction SilentlyContinue | Should -BeNullOrEmpty
+        (Resolve-ToolFault -Name tfdemo2 -Scope CurrentUser).CanProceed | Should -BeFalse
+        InModuleScope ToolFault -Parameters @{ R = $fake.Runner } { $script:ProcessRunnerOverride = $R }
+        (Install-Tool tfdemo -Scope CurrentUser).Status | Should -Be 'Installed'
+    }
+    It 'gets past the start failure 0.2.0 recorded for wt, and reports the missing winget' {
+        InModuleScope ToolFault {
+            $script:CachedPlatformInfo.IsElevated = $false
+            $t = $script:ToolIdIndex['windows-terminal']
+            $msg = "Install of 'Windows Terminal' (winget Microsoft.WindowsTerminal) failed with exit code -1. Exception calling `"Start`" with `"1`" argument(s): `"An error occurred trying to start process 'winget' with working directory 'C:\x'. The system cannot find the file specified.`""
+            $null = Add-ToolFaultObservation -Tool $t -Recipe $t.recipes[0] -Result failed -Scope CurrentUser -ErrorMessage $msg
+        }
+        (Resolve-ToolFault -Name wt -Scope CurrentUser).Reason | Should -Match 'needs winget'
+        Install-Tool wt -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
+        "$e" | Should -Match "(?m)^Installing 'wt' needs winget .*`nIn an administrator PowerShell, run:`n  Install-Module .*`n  Repair-WinGetPackageManager -AllUsers`n"
+    }
+    It 'adds winget without a prompt in an administrator session, then installs the tool' {
+        Set-DemoLearnedCatalog -BinDir $bin -Requires winget
+        $apps = Join-Path $env:TOOLFAULT_DATA_DIR 'fakeapps'
+        New-Item -ItemType Directory (Join-Path $apps 'Microsoft\WindowsApps') -Force | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $apps 'Microsoft\WindowsApps\winget.exe'), [byte[]]@())   # like an app alias: nothing to read
+        $oldLocal = $env:LOCALAPPDATA; $env:LOCALAPPDATA = $apps
+        $was = InModuleScope ToolFault { $script:CachedPlatformInfo.IsElevated; $script:CachedPlatformInfo.IsElevated = $true }
+        try {
+            $r = Install-Tool tfdemo -Scope CurrentUser
+            $r.Status | Should -Be 'Installed'
+            $con.State.Prompts.Count | Should -Be 0
+            $fake.Log[0].Arguments | Should -Contain '-EncodedCommand'
+            @($fake.Log | Where-Object { $_.Arguments -contains 'Test.TfDemo' }).Count | Should -Be 1
+            (Get-Content (Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json') -Raw) | Should -Not -Match 'winget-bootstrap'
+        } finally {
+            $env:LOCALAPPDATA = $oldLocal
+            InModuleScope ToolFault -Parameters @{ W = $was } { $script:CachedPlatformInfo.IsElevated = $W }
+        }
+    }
+    It 'skips a tool that is already installed' {
+        InModuleScope ToolFault { $script:InstalledCommandOverride = { param($c, $t) 'C:\x\tfdemo.exe' } }
+        (Install-Tool tfdemo).Status | Should -Be 'AlreadyInstalled'
+        $fake.Log.Count | Should -Be 0
+    }
+    It 'installs nothing with -WhatIf' {
+        Install-Tool tfdemo -WhatIf | Should -BeNullOrEmpty
+        $fake.Log.Count | Should -Be 0
+    }
+    It 'overrides the user''s NeverFault list but not policy, for any command of the tool' {
+        $null = Set-ToolFaultConfig -NeverFault @('tfdemo')
+        (Install-Tool tfdemo).Status | Should -Be 'Installed'
+        $fake.Log.Clear()
+        '{"DenyCommands":["tfdemo2"]}' | Set-Content -LiteralPath $env:TOOLFAULT_POLICY_PATH
+        Install-Tool tfdemo -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
+        "$e" | Should -Match 'DenyCommands'
+        $fake.Log.Count | Should -Be 0
+    }
+    It 'reports why an install failed' {
+        $failing = New-FakeRunner -BinDir $bin -InstallExit 1603
+        InModuleScope ToolFault -Parameters @{ R = $failing.Runner } { $script:ProcessRunnerOverride = $R }
+        Install-Tool tfdemo -ErrorAction SilentlyContinue -ErrorVariable e -WarningAction SilentlyContinue | Should -BeNullOrEmpty
+        "$e" | Should -Match 'exit code 1603'
+    }
+}
+
+Describe 'Failure reports' {
+    BeforeEach {
+        $script:bin = Join-Path $env:TOOLFAULT_DATA_DIR ('bin-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        Set-DemoLearnedCatalog -BinDir $bin
+        $script:pathBefore = $env:PATH
+        $script:opened = [System.Collections.Generic.List[string]]::new()
+        $list = $opened   # GetNewClosure captures local variables only
+        $open = { param($u) $list.Add($u) }.GetNewClosure()
+        # Fails like an installer that prints things that must not be published.
+        $runner = {
+            param($f, $a)
+            if ("$a" -match '^install') {
+                return [pscustomobject]@{ ExitCode = -1978335212; StdOut = "Downloading https://cdn.example/x.zip?sig=SUPERSIG`nfrom $env:USERPROFILE\Downloads"; StdErr = "failed for $env:USERNAME on $env:COMPUTERNAME, mail a.b@example.com, token=abc123secret ghp_abcdefghijklmnop1234"; Elevated = $false }
+            }
+            [pscustomobject]@{ ExitCode = 0; StdOut = "https://github.com/jpsnover/Toolfault/issues/42`n"; StdErr = ''; Elevated = $false }
+        }
+        InModuleScope ToolFault -Parameters @{ O = $open; R = $runner } {
+            $script:OpenUrlOverride = $O; $script:ProcessRunnerOverride = $R
+            $script:InstalledCommandOverride = { param($c, $t) $null }
+        }
+        function Invoke-Failing([string[]]$Answers) {
+            $c = New-FakeConsole -Answers (@('y') + $Answers)   # the first yes is consent to install
+            InModuleScope ToolFault -Parameters @{ C = $c } { $script:ConsoleAdapter = $C }
+            try { Invoke-ToolFault -Name tfdemo -Scope CurrentUser -WarningAction SilentlyContinue } catch { $c.State | Add-Member Thrown $_ }
+            $c.State
+        }
+    }
+    AfterEach {
+        $env:PATH = $pathBefore
+        InModuleScope ToolFault { $script:ProcessRunnerOverride = $null; $script:InstalledCommandOverride = $null; $script:ConsoleAdapter = $null }
+        Block-ToolFaultIssueTraffic
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'failures') -Recurse -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR '*') -Include learned.json, config.json, no-policy.json -ErrorAction SilentlyContinue
+        InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force; $null = Get-ToolFaultEffectiveConfig -Refresh }
+    }
+
+    It 'gives every data file a version' {
+        foreach ($f in Get-ChildItem (Join-Path $RepoRoot 'ToolFault/Catalog') -Filter *.json) {
+            ((Get-Content $f.FullName -Raw | ConvertFrom-Json).version -as [version]) | Should -Not -BeNullOrEmpty -Because $f.Name
+        }
+    }
+    It 'saves the versions, platform, command and error, without personal data' {
+        $s = Invoke-Failing @('y', 'n')
+        $s.Thrown.Exception | Should -BeOfType [System.Management.Automation.CommandNotFoundException]
+        $f = @(Get-ToolFaultFailure)
+        $f.Count | Should -Be 1
+        $f[0].Title | Should -Match '^Install failed: tfdemo \(winget Test\.TfDemo\), exit -1978335212 \(0x8A150014\) on (x64|arm64)$'
+        $r = $f[0].Report
+        $catalog = (Get-Content (Join-Path $RepoRoot 'ToolFault/Catalog/windows.json') -Raw | ConvertFrom-Json).version
+        $module = (Get-Module ToolFault).Version
+        foreach ($want in "| ToolFault | ``$module``", "| Catalog | ``$catalog (bundled, sha256 ", '| OS | `Windows ', 'build ', '| Architecture | `', '| PowerShell | `', 'install --id Test.TfDemo --exact', '-> exit -1978335212', '"package":"Test.TfDemo"', $f[0].Fingerprint, 'https://cdn.example/x.zip?<query>') {
+            $r.Contains($want) | Should -BeTrue -Because "the report should hold: $want"
+        }
+        foreach ($no in 'SUPERSIG', 'a.b@example.com', 'abc123secret', 'ghp_', "\$env:USERNAME\", "for $env:USERNAME", "on $env:COMPUTERNAME") {
+            $r.Contains($no) | Should -BeFalse -Because "the report must not hold: $no"
+        }
+    }
+    It 'sends nothing until the shown report is approved' {
+        foreach ($answers in @('n'), @('y', 'n'), @()) {
+            $s = Invoke-Failing $answers
+            $opened.Count | Should -Be 0
+            Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'failures') -Recurse
+            Set-DemoLearnedCatalog -BinDir $bin
+        }
+        $s = Invoke-Failing @('y', 'y')
+        $opened.Count | Should -Be 1
+        $opened[0] | Should -Match '^https://github\.com/jpsnover/Toolfault/issues/new\?title='
+        $opened[0].Length | Should -BeLessOrEqual 7500
+        ($s.Output -join "`n").Contains((Get-ToolFaultFailure)[0].Report) | Should -BeTrue
+    }
+    It 'asks once for the same failure, and never again after X' {
+        (Invoke-Failing @('n')).Prompts | Should -HaveCount 2
+        Set-DemoLearnedCatalog -BinDir $bin
+        (Invoke-Failing @('n')).Prompts | Should -HaveCount 1
+        Remove-Item (Join-Path $env:TOOLFAULT_DATA_DIR 'failures') -Recurse
+        Set-DemoLearnedCatalog -BinDir $bin
+        $null = Invoke-Failing @('x')
+        (Get-ToolFaultConfig).IssueReports | Should -Be 'Off'
+    }
+    It 'files through gh when it is signed in, and stops at an existing issue' {
+        $null = Invoke-Failing @('n')
+        InModuleScope ToolFault { $script:GhSignedInOverride = $true }
+        $r = Submit-ToolFaultIssue -Force
+        $r.Status | Should -Be 'reported'
+        $r.Url | Should -Be 'https://github.com/jpsnover/Toolfault/issues/42'
+        InModuleScope ToolFault { $script:IssueSearchOverride = { param($fp) if ($fp -match '^tf[0-9a-f]{12}$') { 'https://github.com/jpsnover/Toolfault/issues/7' } } }
+        (Submit-ToolFaultIssue -Force).Url | Should -Be 'https://github.com/jpsnover/Toolfault/issues/7'
+        $opened.Count | Should -Be 0
+    }
+    It 'Submit-ToolFaultIssue needs approval, and policy can forbid it' {
+        $null = Invoke-Failing @('n')
+        $q = New-FakeConsole -Interactive $false
+        InModuleScope ToolFault -Parameters @{ C = $q } { $script:ConsoleAdapter = $C }
+        Submit-ToolFaultIssue -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
+        "$e" | Should -Match 'nobody is here'
+        '{"ForbidIssueReports":true}' | Set-Content -LiteralPath $env:TOOLFAULT_POLICY_PATH
+        Submit-ToolFaultIssue -Force -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
+        "$e" | Should -Match 'policy'
+        $opened.Count | Should -Be 0
+    }
+    It 'Install-Tool does not ask, and says how to report' {
+        $c = New-FakeConsole -Answers @('y', 'y')
+        InModuleScope ToolFault -Parameters @{ C = $c } { $script:ConsoleAdapter = $C }
+        Install-Tool tfdemo -Scope CurrentUser -ErrorAction SilentlyContinue -ErrorVariable e -WarningAction SilentlyContinue
+        $c.State.Prompts.Count | Should -Be 0
+        "$e" | Should -Match "Submit-ToolFaultIssue $((Get-ToolFaultFailure)[0].Id)"
+    }
+    It 'does not offer to report what the project cannot fix' {
+        InModuleScope ToolFault {
+            Test-ToolFaultTransientExit -Mechanism winget -ExitCode 0x8A15010C | Should -BeTrue   # cancelled
+            Test-ToolFaultTransientExit -Mechanism winget -ExitCode 0x8A150107 | Should -BeTrue   # no network
+            Test-ToolFaultTransientExit -Mechanism winget -ExitCode 0x8A150014 | Should -BeFalse  # package not found
+            Test-ToolFaultTransientExit -Mechanism npm -ExitCode 1 | Should -BeFalse
+        }
+    }
+    It 'reports an unexpected ToolFault error with its stack' {
+        InModuleScope ToolFault { $script:ProcessRunnerOverride = { throw [System.InvalidOperationException]::new('kaboom') } }
+        $s = Invoke-Failing @('n')
+        $s.Thrown.Exception.Message | Should -Match 'kaboom'
+        $f = (Get-ToolFaultFailure)[0]
+        $f.Title | Should -Match '^ToolFault error: tfdemo'
+        $f.Report | Should -Match '(?s)kaboom.*\*\*Stack\*\*.*Invoke-ToolFault'
+    }
+    It 'keeps the top and the fingerprint when a report is too long for a link' {
+        InModuleScope ToolFault {
+            $f = [pscustomobject]@{ title = 'T'; body = 'TOPLINE ' + ('x y ' * 5000) + ' tfabcdef123456'; detail = 'z' * 9000 }
+            $l = Get-ToolFaultIssueUrl -Failure $f
+            $l.Complete | Should -BeFalse
+            $l.Url.Length | Should -BeLessOrEqual 7500
+            $l.Url | Should -Match 'TOPLINE.*tfabcdef123456'
+        }
+    }
+    It 'takes errors from a UTF-16 installer log written during the install' {
+        $dir = Join-Path $env:TOOLFAULT_DATA_DIR 'logs'
+        New-Item -ItemType Directory $dir -Force | Out-Null
+        $lines = @('Error 1722. There is a problem') + (1..100 | ForEach-Object { "Property $_" })
+        [IO.File]::WriteAllLines((Join-Path $dir 'Pkg-1.log'), [string[]]$lines, [Text.Encoding]::Unicode)
+        InModuleScope ToolFault -Parameters @{ D = $dir } {
+            $t = Get-ToolFaultInstallerLogs -SinceUtc ([DateTime]::UtcNow.AddMinutes(-1)) -Directory $D
+            $t | Should -Match 'Error 1722'
+            $t | Should -Match 'Property 100'
+            Get-ToolFaultInstallerLogs -SinceUtc ([DateTime]::UtcNow.AddMinutes(5)) -Directory $D | Should -BeNullOrEmpty
+        }
+    }
+    It 'prefers the higher catalog version, and retries a recipe that failed with another one' {
+        InModuleScope ToolFault {
+            $a = [pscustomobject]@{ version = '2026.12.26.1'; generated = '2026-12-26' }
+            $b = [pscustomobject]@{ version = '2026.12.26'; generated = '2026-12-26' }
+            Test-ToolFaultNewerCatalog -A $a -B $b | Should -BeTrue
+            Test-ToolFaultNewerCatalog -A $b -B $a | Should -BeFalse
+            Test-ToolFaultNewerCatalog -A ([pscustomobject]@{ generated = '2027-01-01' }) -B $b | Should -BeTrue
+        }
+        $null = Invoke-Failing @('n')
+        (Resolve-ToolFault -Name tfdemo -Scope CurrentUser).CanProceed | Should -BeFalse
+        $p = Join-Path $env:TOOLFAULT_DATA_DIR 'learned.json'
+        $j = Get-Content $p -Raw | ConvertFrom-Json
+        ($j.tools | Where-Object id -eq 'tfdemo').observations[0].catalogVersion = '2020.1.1'
+        $j | ConvertTo-Json -Depth 15 | Set-Content $p
+        InModuleScope ToolFault { Initialize-ToolFaultCatalogIndex -Force }
+        (Resolve-ToolFault -Name tfdemo -Scope CurrentUser).CanProceed | Should -BeTrue
+    }
+}
 Describe 'Release build' {
-    It 'inlines every script into one module that exports the same commands' {
+    It 'inlines every script into one module that exports the same commands' -Skip:(-not (Get-Command pwsh -CommandType Application -ErrorAction Ignore)) {
         $out = Join-Path $env:TOOLFAULT_DATA_DIR 'build\ToolFault'
-        & (Join-Path $RepoRoot 'Scripts/Build-Module.ps1') -OutputPath $out 6>$null
+        $null = pwsh -NoProfile -File (Join-Path $RepoRoot 'Scripts/Build-Module.ps1') -OutputPath $out   # the build needs PowerShell 7
         Test-Path (Join-Path $out 'Private') | Should -BeFalse
         Test-Path (Join-Path $out 'Catalog/windows.setup.json') | Should -BeTrue
-        $built = pwsh -NoProfile -NonInteractive -Command "`$env:TOOLFAULT_DATA_DIR = '$($env:TOOLFAULT_DATA_DIR)\build-data'; Import-Module '$out\ToolFault.psd1'; (Get-Command -Module ToolFault).Name | Sort-Object; (Get-ToolFaultRecipe -Command git).setup[0].id"
+        $built = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -NonInteractive -Command "`$env:TOOLFAULT_DATA_DIR = '$($env:TOOLFAULT_DATA_DIR)\build-data'; Import-Module '$out\ToolFault.psd1'; (Get-Command -Module ToolFault).Name | Sort-Object; (Get-ToolFaultRecipe -Command git).setup[0].id"
         $expected = @((Get-Command -Module ToolFault).Name | Sort-Object) + 'git.identity'
         $built | Should -Be $expected
     }

@@ -131,6 +131,14 @@ function Test-ToolFaultSafeCatalogPath {
     return $true
 }
 
+function Test-ToolFaultNewerCatalog {
+    # Whether catalog A is newer than B: by version (yyyy.M.d or yyyy.M.d.n), or by date for files without one.
+    param([Parameter(Mandatory)]$A, [Parameter(Mandatory)]$B)
+    $va = $A.version -as [version]; $vb = $B.version -as [version]
+    if ($va -and $vb) { return $va -gt $vb }
+    return ([string]$A.generated -gt [string]$B.generated)
+}
+
 function Get-ToolFaultShippedCatalogPath {
     param([string]$OS)
     if ([string]::IsNullOrWhiteSpace($OS)) {
@@ -145,9 +153,9 @@ function Get-ToolFaultShippedCatalogPath {
             return $updated
         }
         try {
-            $bMeta = Get-Content -LiteralPath $bundled -Raw | ConvertFrom-Json
-            $uMeta = Get-Content -LiteralPath $updated -Raw | ConvertFrom-Json
-            if ($uMeta.schema -eq 1 -and $uMeta.generated -gt $bMeta.generated) {
+            $bMeta = Get-Content -LiteralPath $bundled -Raw -Encoding utf8 | ConvertFrom-Json
+            $uMeta = Get-Content -LiteralPath $updated -Raw -Encoding utf8 | ConvertFrom-Json
+            if ($uMeta.schema -eq 1 -and (Test-ToolFaultNewerCatalog -A $uMeta -B $bMeta)) {
                 return $updated
             }
         } catch {
@@ -171,7 +179,7 @@ function Read-ToolFaultCatalogFile {
         return $null
     }
     try {
-        $data = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $data = Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         if ($null -eq $data -or $null -eq $data.tools) {
             return $null
         }
@@ -234,7 +242,8 @@ function Initialize-ToolFaultCatalogIndex {
     $setupPath = Join-Path (Join-Path $script:ModuleRoot 'Catalog') "$OS.setup.json"
     if (Test-Path -LiteralPath $setupPath) {
         try {
-            $setupData = Get-Content -LiteralPath $setupPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $setupData = Get-Content -LiteralPath $setupPath -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $script:ShippedSetupVersion = [string]$setupData.version
             foreach ($prop in $setupData.setup.PSObject.Properties) {
                 if ($mergedById.ContainsKey($prop.Name)) {
                     Set-ToolFaultNoteProperty -Object $mergedById[$prop.Name] -Name 'setup' -Value @($prop.Value)
@@ -322,7 +331,7 @@ function Get-ToolFaultLearnedCatalogObject {
     $plat = Get-ToolFaultPlatformInfo
     if ((Test-Path -LiteralPath $path) -and (Test-ToolFaultSafeCatalogPath -Path $path)) {
         try {
-            $obj = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $obj = Get-Content -LiteralPath $path -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
             if ($null -eq $obj.tools) {
                 $obj | Add-Member -NotePropertyName 'tools' -NotePropertyValue @() -Force
             }
@@ -384,6 +393,9 @@ function Add-ToolFaultObservation {
         [object[]]$Setup = @()
     )
 
+    # Adding winget is built in, not a catalog recipe, so there is nothing to learn about it.
+    if ($Recipe.mechanism -eq 'winget-bootstrap') { return $null }
+
     $plat = Get-ToolFaultPlatformInfo
     $learned = Get-ToolFaultLearnedCatalogObject
 
@@ -408,6 +420,7 @@ function Add-ToolFaultObservation {
         location    = $portableLocation
         pathAdded   = $portablePaths
         result      = $Result
+        catalogVersion = [string]$script:ShippedCatalogData.version
     }
     if ($Runtime)            { $obs['runtime']     = $Runtime }
     if ($ErrorMessage)       { $obs['error']       = $ErrorMessage }

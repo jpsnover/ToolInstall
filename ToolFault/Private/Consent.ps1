@@ -416,6 +416,21 @@ function Invoke-ToolFaultStandardConsentPrompt {
     }
 }
 
+function Approve-ToolFaultPlan {
+    # Approves a plan without asking. Only setup that needs no answers runs; the rest is left pending.
+    param([Parameter(Mandatory)][psobject]$Plan, [Parameter(Mandatory)][string]$ConsentMode)
+
+    $unsafe = @($Plan.Steps | ForEach-Object { $_.Setup } | Where-Object { $_ -and -not (Test-ToolFaultSetupItemTimerSafe -Item $_) })
+    foreach ($item in $unsafe) { $item | Add-Member -NotePropertyName 'Skipped' -NotePropertyValue $true -Force }
+    return [pscustomobject]@{
+        Approved    = $true
+        Decision    = 'Approved'
+        ConsentMode = $ConsentMode
+        Action      = 'Proceed'
+        NewScope    = $null
+    }
+}
+
 function Request-ToolFaultConsent {
     param(
         [Parameter(Mandatory)][psobject]$Plan,
@@ -438,16 +453,7 @@ function Request-ToolFaultConsent {
                 $allAllowed = $false
             }
             if ($allAllowed -and $Plan.CanProceed -and -not $Plan.IsAmbiguous) {
-                # With no person present, only setup that is timer-safe runs; the rest is left pending.
-                $unsafe = @($Plan.Steps | ForEach-Object { $_.Setup } | Where-Object { $_ -and -not (Test-ToolFaultSetupItemTimerSafe -Item $_) })
-                foreach ($item in $unsafe) { $item | Add-Member -NotePropertyName 'Skipped' -NotePropertyValue $true -Force }
-                return [pscustomobject]@{
-                    Approved    = $true
-                    Decision    = 'Approved'
-                    ConsentMode = 'Unattended'
-                    Action      = 'Proceed'
-                    NewScope    = $null
-                }
+                return (Approve-ToolFaultPlan -Plan $Plan -ConsentMode 'Unattended')
             }
         }
         return [pscustomobject]@{

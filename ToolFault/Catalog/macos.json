@@ -2,6 +2,7 @@
   "description": "ToolFault bootstrap catalog for macOS.",
   "osTarget": "macOS",
   "schema": 1,
+  "version": "2026.12.23",
   "tools": [
     {
       "observations": [],

@@ -17,7 +17,7 @@ function Read-ToolFaultJsonHashtable {
     if (-not (Test-Path -LiteralPath $Path)) { return @{} }
     if (-not (Test-ToolFaultSafeCatalogPath -Path $Path)) { return @{} }
     try {
-        $data = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $data = ConvertFrom-ToolFaultJsonHashtable -Json (Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop)
         if ($data -is [System.Collections.IDictionary]) { return $data }
     } catch {
         Add-ToolFaultTrace "Ignoring unreadable '$Path': $($_.Exception.Message)"
@@ -156,7 +156,9 @@ function Invoke-ToolFaultSetupCommand {
 
     if ($detach) {
         try {
-            $null = Start-Process -FilePath $exe -ArgumentList $cmdArgs -WindowStyle Hidden -ErrorAction Stop
+            $startArgs = @{ FilePath = $exe; WindowStyle = 'Hidden'; ErrorAction = 'Stop' }
+            if ($cmdArgs.Count -gt 0) { $startArgs['ArgumentList'] = $cmdArgs }   # Windows PowerShell rejects an empty list
+            $null = Start-Process @startArgs
             return [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = '' }
         } catch {
             return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = $_.Exception.Message }
@@ -320,7 +322,7 @@ function New-ToolFaultSetupPlanItems {
     param([Parameter(Mandatory)][psobject]$Tool, [psobject]$Config = (Get-ToolFaultEffectiveConfig))
 
     if ($Config.PSObject.Properties['Setup'] -and $Config.Setup -eq 'Skip') { return @() }
-    $steps = Get-ToolFaultToolSetupSteps -Tool $Tool
+    $steps = @(Get-ToolFaultToolSetupSteps -Tool $Tool)
     if ($steps.Count -eq 0) { return @() }
     $profileData = Get-ToolFaultSetupProfileData
 
@@ -531,7 +533,7 @@ function Get-ToolFaultProfileBlockLines {
     $path = Get-ToolFaultProfilePath
     if ([string]::IsNullOrWhiteSpace($path) -or -not (Test-Path -LiteralPath $path)) { return @() }
     $inside = $false
-    $lines = foreach ($l in (Get-Content -LiteralPath $path -ErrorAction SilentlyContinue)) {
+    $lines = foreach ($l in (Read-ToolFaultProfileFile -Path $path).Lines) {
         if ($l -eq $script:ProfileBlockStart) { $inside = $true; continue }
         if ($l -eq $script:ProfileBlockEnd) { $inside = $false; continue }
         if ($inside) { $l }
@@ -549,10 +551,10 @@ function Set-ToolFaultProfileBlock {
     param([string[]]$Lines = @())
     $path = Get-ToolFaultProfilePath
     if ([string]::IsNullOrWhiteSpace($path)) { return $false }
-    $existing = if (Test-Path -LiteralPath $path) { @(Get-Content -LiteralPath $path -ErrorAction SilentlyContinue) } else { @() }
+    $file = Read-ToolFaultProfileFile -Path $path
     $kept = [System.Collections.Generic.List[string]]::new()
     $inside = $false
-    foreach ($l in $existing) {
+    foreach ($l in $file.Lines) {
         if ($l -eq $script:ProfileBlockStart) { $inside = $true; continue }
         if ($l -eq $script:ProfileBlockEnd) { $inside = $false; continue }
         if (-not $inside) { $kept.Add($l) }
@@ -566,7 +568,7 @@ function Set-ToolFaultProfileBlock {
     }
     $dir = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    Set-Content -LiteralPath $path -Value $kept.ToArray() -Encoding utf8
+    Write-ToolFaultProfileFile -Path $path -Lines $kept.ToArray() -Encoding $file.Encoding
     return $true
 }
 
@@ -607,7 +609,7 @@ function Get-ToolFaultCaptureSteps {
     if ($null -eq $Tool) { return @() }
     if ($Config.PSObject.Properties['Setup'] -and $Config.Setup -eq 'Skip') { return @() }
     return @(Get-ToolFaultToolSetupSteps -Tool $Tool -When @('onFailure') | Where-Object {
-        (Get-ToolFaultSetupFailurePatterns -Step $_).Count -gt 0 -and (Test-ToolFaultSetupFlag -Object $_ -Name 'captureStderr' -Default $true)
+        @(Get-ToolFaultSetupFailurePatterns -Step $_).Count -gt 0 -and (Test-ToolFaultSetupFlag -Object $_ -Name 'captureStderr' -Default $true)
     })
 }
 
@@ -666,7 +668,7 @@ function Invoke-ToolFaultTeeProcess {
         [int]$MaxChars = 65536
     )
     $psi = [System.Diagnostics.ProcessStartInfo]::new($FilePath)
-    foreach ($a in @($Arguments)) { if ($null -ne $a) { $psi.ArgumentList.Add([string]$a) } }
+    Set-ToolFaultProcessArguments -StartInfo $psi -Arguments $Arguments
     $psi.UseShellExecute = $false
     $psi.RedirectStandardError = $true
     $psi.StandardErrorEncoding = [Console]::OutputEncoding

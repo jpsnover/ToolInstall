@@ -4,7 +4,9 @@ function Invoke-ToolFault {
         [Parameter(Mandatory, Position = 0)][string]$Name,
         [ValidateSet('CurrentUser', 'AllUsers')][string]$Scope,
         [string[]]$AdditionalCommands = @(),
-        [int]$Depth = 0
+        [int]$Depth = 0,
+        # Set by Install-Tool: install exactly this catalog tool; the caller has already consented.
+        [Parameter(DontShow)][string]$ApprovedToolId
     )
 
     Initialize-ToolFaultHandlerState
@@ -41,11 +43,24 @@ function Invoke-ToolFault {
     # Warn if another module overwrote CommandNotFoundAction
     $null = Test-ToolFaultHandlerContention
 
-    # Check NeverFault / policy DenyCommands
-    if ($null -ne $script:CachedNeverFaultSet -and $script:CachedNeverFaultSet.Contains($normName)) {
+    # Check NeverFault / policy DenyCommands. Naming a tool to Install-Tool overrides the user's own NeverFault
+    # list, but never machine policy, which covers every command the tool provides.
+    $blocked = if ($ApprovedToolId) {
+        $provides = @($normName) + @($script:ToolIdIndex[$ApprovedToolId].commands)
+        @($cfg.PolicyDenyCommands | Where-Object { $_ -and $_.Trim() -in $provides }).Count -gt 0
+    } else {
+        $null -ne $script:CachedNeverFaultSet -and $script:CachedNeverFaultSet.Contains($normName)
+    }
+    if ($blocked) {
         $sw.Stop()
         Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage 'Command is in NeverFault or enterprise DenyCommands.' -DurationMs ([int]$sw.ElapsedMilliseconds)
         & $throwNotFound $Name
+    }
+
+    # Offer to report a failure. Install-Tool never prompts, and a nested install leaves it to the outer one.
+    $offerReport = {
+        param($Failure)
+        if (-not $ApprovedToolId -and $Depth -eq 0) { Request-ToolFaultIssueReport -Failure $Failure }
     }
 
     $script:InFlightStack.Push($normName)
@@ -57,7 +72,7 @@ function Invoke-ToolFault {
         # Determine initial scope: explicit -Scope > AutoConsent scope (if enabled) > Config.Scope
         $requestedScope = if ($PSBoundParameters.ContainsKey('Scope')) {
             $Scope
-        } elseif ($cfg.AutoConsent -in @('CurrentUser', 'AllUsers')) {
+        } elseif (-not $ApprovedToolId -and $cfg.AutoConsent -in @('CurrentUser', 'AllUsers')) {
             $cfg.AutoConsent
         } else {
             $cfg.Scope
@@ -68,7 +83,7 @@ function Invoke-ToolFault {
         $scopeExplicitlySwitched = $false
 
         while ($true) {
-            $plan = New-ToolFaultPlan -Commands $allCmds -Scope $requestedScope -PreferredToolByCommand $preferredMap -Platform $plat -Config $cfg -ConfirmNetworkSearch $searchPromptCb
+            $plan = New-ToolFaultPlan -Commands $allCmds -Scope $requestedScope -PreferredToolByCommand $preferredMap -ToolId $ApprovedToolId -Platform $plat -Config $cfg -ConfirmNetworkSearch $searchPromptCb
 
             # Typo handling: never install or call LLM for typos
             if ($null -ne $plan.TypoSuggestion) {
@@ -81,7 +96,13 @@ function Invoke-ToolFault {
 
             # Scope fallback: never widen silently; explicitly offer the alternate scope
             if ($null -ne $plan.ScopeFallback) {
-                if (-not (Test-ToolFaultInteractive)) {
+                if ($ApprovedToolId -and -not $PSBoundParameters.ContainsKey('Scope')) {
+                    Write-Warning "ToolFault: '$ApprovedToolId' does not support $requestedScope scope; using $($plan.ScopeFallback.AlternateScope)."
+                    $requestedScope = $plan.ScopeFallback.AlternateScope
+                    $PSBoundParameters['Scope'] = $requestedScope   # fall back once only
+                    continue
+                }
+                if ($ApprovedToolId -or -not (Test-ToolFaultInteractive)) {
                     $sw.Stop()
                     Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'NonInteractive' -Result 'Blocked' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
                     & $throwNotFound $Name
@@ -99,7 +120,7 @@ function Invoke-ToolFault {
 
             if (-not $plan.CanProceed) {
                 $sw.Stop()
-                if ($plan.FailureNote -and (Test-ToolFaultInteractive)) {
+                if ($plan.FailureNote -and -not $ApprovedToolId -and (Test-ToolFaultInteractive)) {
                     $adapter = Get-ToolFaultConsoleAdapter
                     & $adapter.WriteLine "ToolFault: $($plan.FailureNote)"
                 }
@@ -139,7 +160,7 @@ function Invoke-ToolFault {
             }
 
             # Consent step (if scope was switched away from AutoConsent scope, AutoConsent won't fire because EffectiveScope != AutoConsent)
-            $consent = Request-ToolFaultConsent -Plan $plan -Config $cfg
+            $consent = if ($ApprovedToolId) { Approve-ToolFaultPlan -Plan $plan -ConsentMode 'Explicit' } else { Request-ToolFaultConsent -Plan $plan -Config $cfg }
             $consentMode = $consent.ConsentMode
 
             if ($consent.Action -eq 'ChangeScope') {
@@ -178,6 +199,7 @@ function Invoke-ToolFault {
         $activity = "ToolFault: installing $(@($plan.RequestedCommands) -join ', ')"
         foreach ($step in @($plan.Steps)) {
             $stepIndex++
+            $stepStart = [DateTime]::UtcNow
             $beforeSnap = Get-ToolFaultRegistryPathSnapshot
             $installRes = $null
             $retried = $false
@@ -206,14 +228,22 @@ function Invoke-ToolFault {
                 if ($installRes.ExitCode -eq 0) { break }
                 if ($installRes.PSObject.Properties['Cancelled'] -and $installRes.Cancelled) { break }
                 if ($installRes.PSObject.Properties['Refused'] -and $installRes.Refused) { break }
+                if ($installRes.PSObject.Properties['NotStarted'] -and $installRes.NotStarted) { break }
 
                 # Check for undeclared missing dependency in stderr; retry once if resolved
-                if (-not $retried -and $Depth -lt $cfg.MaxDepth) {
+                if (-not $retried -and $step.Mechanism -ne 'winget-bootstrap' -and $Depth -lt $cfg.MaxDepth) {
                     $missingDep = Find-ToolFaultMissingDependencyFromStderr -StdErr $installRes.StdErr -StdOut $installRes.StdOut
                     if ($missingDep -and -not $missingDep.Equals($normName, [System.StringComparison]::OrdinalIgnoreCase)) {
                         $retried = $true
                         try {
-                            $depRes = Invoke-ToolFault -Name $missingDep -Scope $step.Scope -Depth ($Depth + 1)
+                            $depArgs = @{ Name = $missingDep; Scope = $step.Scope; Depth = $Depth + 1 }
+                            if ($ApprovedToolId) {
+                                # Prior consent covers what the named tool needs, but only an unambiguous catalog entry.
+                                $providers = @(if ($script:CommandIndex.ContainsKey($missingDep)) { $script:CommandIndex[$missingDep] })
+                                if ($providers.Count -ne 1) { throw "No single catalog tool provides '$missingDep'." }
+                                $depArgs['ApprovedToolId'] = $providers[0].id
+                            }
+                            $depRes = Invoke-ToolFault @depArgs
                             if ($null -ne $depRes -and $depRes.ToolId) {
                                 Add-ToolFaultLearnedDependency -Tool $step.Tool -Recipe $step.Recipe -DependencyToolId $depRes.ToolId
                             }
@@ -258,7 +288,9 @@ function Invoke-ToolFault {
             # Some winget failures are about this terminal or this moment, not the recipe: say what happened and
             # record no failed observation, so the recipe is offered again next time.
             $notRecipeFault = $null
-            if ($step.Mechanism -eq 'winget') {
+            if ($installRes.PSObject.Properties['NotStarted'] -and $installRes.NotStarted) {
+                $notRecipeFault = "$($step.Mechanism) could not be started, so '$($step.ToolName)' was not installed. $($installRes.StdErr)"
+            } elseif ($step.Mechanism -eq 'winget') {
                 $notRecipeFault = switch ($installRes.ExitCode) {
                     -1978335107 { "winget will not install '$($step.ToolName)' for the current user from an administrator terminal. Run '$normName' in a non-administrator terminal." }   # 0x8a15007d
                     -1978335215 { "The download for '$($step.ToolName)' does not match the checksum in winget's manifest, so it was not installed. This usually means the publisher replaced the file and winget has not caught up. Try again later, or choose another provider if there is one." }   # 0x8a150011
@@ -269,6 +301,8 @@ function Invoke-ToolFault {
                 $sw.Stop()
                 Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Blocked' -ErrorMessage $notRecipeFault -DurationMs ([int]$sw.ElapsedMilliseconds)
                 Write-Warning "ToolFault: $notRecipeFault"
+                $kind = if ($installRes.PSObject.Properties['NotStarted'] -and $installRes.NotStarted) { 'start' } else { 'install' }
+                & $offerReport (New-ToolFaultFailure -Kind $kind -Message $notRecipeFault -Command $normName -Step $step -Plan $plan -InstallResult $installRes -CommandsRun $commandsRun.ToArray() -SinceUtc $stepStart)
                 & $throwNotFound $Name
             }
 
@@ -278,6 +312,7 @@ function Invoke-ToolFault {
                 $sw.Stop()
                 Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Failed' -ErrorMessage $errMsg -DurationMs ([int]$sw.ElapsedMilliseconds)
                 Write-Warning "ToolFault: $errMsg"
+                & $offerReport (New-ToolFaultFailure -Kind install -Message $errMsg -Command $normName -Step $step -Plan $plan -InstallResult $installRes -CommandsRun $commandsRun.ToArray() -SinceUtc $stepStart)
                 & $throwNotFound $Name
             }
 
@@ -309,7 +344,7 @@ function Invoke-ToolFault {
                 Write-Warning "ToolFault: Verification failed for '$($step.ToolName)': $($verifyRes.Error)"
 
                 # Offer to uninstall via the same package manager if interactive
-                if ((Test-ToolFaultInteractive) -and $step.Mechanism -ne 'preinstalled' -and $step.Mechanism -ne 'url') {
+                if (-not $ApprovedToolId -and (Test-ToolFaultInteractive) -and $step.Mechanism -ne 'preinstalled' -and $step.Mechanism -ne 'url') {
                     $adapter = Get-ToolFaultConsoleAdapter
                     & $adapter.FlushInput
                     $unAns = & $adapter.ReadLine "Verification failed for $($step.ToolName). Uninstall $($step.Package) via $($step.Mechanism)? [Y] Yes  [N] No"
@@ -324,6 +359,7 @@ function Invoke-ToolFault {
 
                 $sw.Stop()
                 Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Failed' -ErrorMessage $verifyRes.Error -DurationMs ([int]$sw.ElapsedMilliseconds)
+                & $offerReport (New-ToolFaultFailure -Kind verify -Message $verifyRes.Error -BinaryPath $binPath -Command $normName -Step $step -Plan $plan -InstallResult $installRes -CommandsRun $commandsRun.ToArray() -SinceUtc $stepStart)
                 & $throwNotFound $Name
             }
 
@@ -409,6 +445,16 @@ function Invoke-ToolFault {
             StepResults = $stepResults.ToArray()
             BatchTools  = $batchTools
         }
+    } catch [System.Management.Automation.CommandNotFoundException] {
+        throw   # the normal way a fault ends without a tool; already explained and recorded
+    } catch [System.Management.Automation.PipelineStoppedException] {
+        throw
+    } catch {
+        # Anything else is a defect in ToolFault or a recipe it could not run.
+        $unexpected = $_
+        Write-ToolFaultAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Error' -CommandsRun $commandsRun.ToArray() -Result 'Error' -ErrorMessage $unexpected.Exception.Message -DurationMs ([int]$sw.ElapsedMilliseconds)
+        & $offerReport (New-ToolFaultFailure -Kind internal -Command $normName -Message $unexpected.Exception.Message -Plan $plan -CommandsRun $commandsRun.ToArray() -ErrorRecord $unexpected)
+        throw $unexpected
     } finally {
         if ($script:InFlightStack.Count -gt 0) {
             $null = $script:InFlightStack.Pop()

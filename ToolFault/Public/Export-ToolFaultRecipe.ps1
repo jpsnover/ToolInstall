@@ -33,7 +33,7 @@ function Export-ToolFaultRecipe {
 
     if (-not [string]::IsNullOrWhiteSpace($Path)) {
         $jsonOut = $payload | ConvertTo-Json -Depth 15
-        Set-Content -LiteralPath $Path -Value $jsonOut -Encoding utf8
+        Write-ToolFaultUtf8File -Path $Path -Text $jsonOut
     }
 
     if ($AsObject) {

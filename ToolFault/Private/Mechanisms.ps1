@@ -84,7 +84,7 @@ function New-ToolFaultElevatedChildCommand {
         [Parameter(Mandatory)][string]$PipeName
     )
 
-    $spec = @{ FilePath = $FilePath; Arguments = @($Arguments); Pipe = $PipeName } | ConvertTo-Json -Compress
+    $spec = @{ FilePath = $FilePath; CommandLine = (ConvertTo-ToolFaultCommandLine -Arguments $Arguments); Pipe = $PipeName } | ConvertTo-Json -Compress
     $specB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($spec))
 
     $child = @'
@@ -97,7 +97,7 @@ function Send($o) { if ($null -ne $w) { try { $w.WriteLine(($o | ConvertTo-Json 
 $code = -1
 try {
     $psi = [Diagnostics.ProcessStartInfo]::new([string]$spec.FilePath)
-    foreach ($a in @($spec.Arguments | Where-Object { $null -ne $_ })) { $psi.ArgumentList.Add([string]$a) }
+    $psi.Arguments = [string]$spec.CommandLine
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -142,7 +142,7 @@ function Start-ToolFaultElevatedProcess {
         return (& $script:ElevatedStartOverride $FilePath $ArgumentList ([bool]$Hidden))
     }
     $psi = [System.Diagnostics.ProcessStartInfo]::new($FilePath)
-    foreach ($a in $ArgumentList) { $psi.ArgumentList.Add($a) }
+    Set-ToolFaultProcessArguments -StartInfo $psi -Arguments $ArgumentList
     $psi.UseShellExecute = $true
     $psi.Verb = 'runas'
     if ($Hidden) { $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden }
@@ -227,17 +227,14 @@ function Invoke-ToolFaultElevatedCaptured {
         [hashtable]$Progress
     )
 
-    $hostExe = [Environment]::ProcessPath
+    $hostExe = Get-ToolFaultHostPath
     if ([string]::IsNullOrWhiteSpace($hostExe) -or -not (Test-ToolFaultProtectedPath -Path $hostExe)) {
         Add-ToolFaultTrace "Elevated output capture skipped: PowerShell host '$hostExe' is not in a protected folder."
         return $null
     }
 
     $pipeName = 'toolfault-' + [Guid]::NewGuid().ToString('N')
-    $server = [System.IO.Pipes.NamedPipeServerStream]::new(
-        $pipeName, [System.IO.Pipes.PipeDirection]::In, 1,
-        [System.IO.Pipes.PipeTransmissionMode]::Byte,
-        ([System.IO.Pipes.PipeOptions]::Asynchronous -bor [System.IO.Pipes.PipeOptions]::CurrentUserOnly))
+    $server = New-ToolFaultPipeServer -Name $pipeName
     try {
         $encoded = New-ToolFaultElevatedChildCommand -FilePath $FilePath -Arguments $Arguments -PipeName $pipeName
         $proc = Start-ToolFaultElevatedProcess -FilePath $hostExe -ArgumentList @('-NoProfile', '-NonInteractive', '-NoLogo', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded) -Hidden
@@ -345,6 +342,55 @@ function Get-ToolFaultElevationRequirement {
     }
 }
 
+function Get-ToolFaultWingetBootstrapScript {
+    # Adds winget to a Windows that lacks it (Windows Sandbox, Server, LTSC) the way Microsoft documents.
+    # It runs elevated, so the module is installed to and loaded from Program Files only: a copy in the
+    # user's own module folder could have been planted there by a program without administrator rights.
+    return @'
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+try {
+    if ($PSVersionTable.PSVersion.Major -lt 6 -and [int][Net.ServicePointManager]::SecurityProtocol -ne 0) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    }
+    $find = {
+        Get-Module -ListAvailable -Name Microsoft.WinGet.Client |
+            Where-Object { $_.ModuleBase.StartsWith($env:ProgramFiles + "\", [StringComparison]::OrdinalIgnoreCase) } |
+            Sort-Object Version -Descending | Select-Object -First 1
+    }
+    $module = & $find
+    if (-not $module) {
+        "Installing the Microsoft.WinGet.Client module"
+        if (Get-Command Install-PSResource -ErrorAction Ignore) {
+            Install-PSResource -Name Microsoft.WinGet.Client -Repository PSGallery -Scope AllUsers -TrustRepository -Quiet
+        } else {
+            $null = Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope AllUsers -Force
+            Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Scope AllUsers -Force
+        }
+        $module = & $find
+        if (-not $module) { throw "Microsoft.WinGet.Client was installed but could not be found." }
+    }
+    Import-Module (Join-Path $module.ModuleBase "Microsoft.WinGet.Client.psd1")
+    "Installing winget"
+    Repair-WinGetPackageManager -AllUsers
+    $alias = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\winget.exe"
+    for ($i = 0; $i -lt 30 -and -not (Test-Path -LiteralPath $alias); $i++) {
+        if ($i -eq 5) {
+            "Registering winget for this user"
+            try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe } catch { "$_" }
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (-not (Test-Path -LiteralPath $alias)) { throw "winget was installed, but its command did not appear for this user." }
+    "winget is ready"
+    exit 0
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
+'@
+}
+
 function Get-ToolFaultInstallCommandSpec {
     param(
         [Parameter(Mandatory)][psobject]$Recipe,
@@ -432,6 +478,11 @@ function Get-ToolFaultInstallCommandSpec {
             $filePath = Resolve-ToolFaultMechanismExecutable 'cargo'
             $cmdArgList.Add('install'); $cmdArgList.Add($pkg)
         }
+        'winget-bootstrap' {
+            $filePath = Get-ToolFaultHostPath
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes((Get-ToolFaultWingetBootstrapScript)))
+            foreach ($a in '-NoProfile', '-NonInteractive', '-NoLogo', '-OutputFormat', 'Text', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded) { $cmdArgList.Add($a) }
+        }
         'url' {
             $filePath = 'url-download'
             $cmdArgList.Add($pkg)
@@ -444,6 +495,8 @@ function Get-ToolFaultInstallCommandSpec {
     $argArray = $cmdArgList.ToArray()
     $display = if ($null -eq $filePath) {
         "(preinstalled: $pkg)"
+    } elseif ($mech -eq 'winget-bootstrap') {
+        'Install-Module Microsoft.WinGet.Client; Repair-WinGetPackageManager -AllUsers'
     } else {
         $baseName = [System.IO.Path]::GetFileName($filePath)
         $prefix = if ($elev.NeedsElevatedCaller -and -not $Platform.IsElevated) {
@@ -570,7 +623,7 @@ function Invoke-ToolFaultProcess {
                 $sudoExe = Resolve-ToolFaultMechanismExecutable 'sudo'
                 $psi = [System.Diagnostics.ProcessStartInfo]::new()
                 $psi.FileName = $sudoExe
-                foreach ($a in (@($target) + @($Arguments))) { $psi.ArgumentList.Add($a) }
+                Set-ToolFaultProcessArguments -StartInfo $psi -Arguments (@($target) + @($Arguments))
                 $psi.UseShellExecute = $false
                 $psi.RedirectStandardOutput = $true
                 $psi.RedirectStandardError = $true
@@ -591,7 +644,7 @@ function Invoke-ToolFaultProcess {
             if (Test-ToolFaultUacCancel -Exception $_.Exception) {
                 return [pscustomobject]@{ ExitCode = 1223; StdOut = ''; StdErr = 'The elevation prompt was declined.'; Elevated = $false; Cancelled = $true }
             }
-            return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = "Elevated step could not start: $($_.Exception.Message)"; Elevated = $false; Cancelled = $false }
+            return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = "Elevated step could not start: $($_.Exception.Message)"; Elevated = $false; Cancelled = $false; NotStarted = $true }
         }
     }
 
@@ -602,13 +655,13 @@ function Invoke-ToolFaultProcess {
             $tee = Invoke-ToolFaultTeeProcess -FilePath $FilePath -Arguments $Arguments
             return [pscustomobject]@{ ExitCode = $tee.ExitCode; StdOut = ''; StdErr = $tee.StdErrTail; Elevated = $plat.IsElevated }
         } catch {
-            return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = $_.Exception.Message; Elevated = $false }
+            return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = $_.Exception.Message; Elevated = $false; NotStarted = $true }
         }
     }
 
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $FilePath
-    foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
+    Set-ToolFaultProcessArguments -StartInfo $psi -Arguments $Arguments
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -629,6 +682,7 @@ function Invoke-ToolFaultProcess {
             StdOut   = ''
             StdErr   = $_.Exception.Message
             Elevated = $false
+            NotStarted = $true
         }
     }
 }
@@ -659,7 +713,7 @@ function Invoke-ToolFaultUrlInstall {
         if ([string]::IsNullOrWhiteSpace($fileName)) { $fileName = 'installer.ps1' }
         $dest = Join-Path $tmpDir $fileName
 
-        Invoke-WebRequest -Uri $uri -OutFile $dest -TimeoutSec 60 -ErrorAction Stop
+        Save-ToolFaultWebFile -Uri $uri -OutFile $dest
         $actualHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
         if (-not $actualHash.Equals($expectedHash.Trim(), [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "SHA-256 mismatch for '$uri'. Expected '$expectedHash', got '$actualHash'."
@@ -667,8 +721,8 @@ function Invoke-ToolFaultUrlInstall {
 
         $ext = [System.IO.Path]::GetExtension($dest).ToLowerInvariant()
         if ($ext -eq '.ps1') {
-            $pwsh = (Get-Process -Id $PID).Path
-            return (Invoke-ToolFaultProcess -FilePath $pwsh -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dest))
+            $hostExe = Get-ToolFaultHostPath
+            return (Invoke-ToolFaultProcess -FilePath $hostExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dest))
         } elseif ($ext -eq '.sh') {
             return (Invoke-ToolFaultProcess -FilePath '/bin/sh' -Arguments @($dest))
         } else {
@@ -691,7 +745,9 @@ function Find-ToolFaultMissingDependencyFromStderr {
     $patterns = @(
         "(?i)'([A-Za-z0-9._\-]+)'\s+is not recognized as an? (?:internal or external command|name of a cmdlet)",
         "(?i)([A-Za-z0-9._\-]+):\s+command not found",
-        "(?i)(?:cannot|could not|unable to)\s+find\s+'?([A-Za-z0-9._\-]+)'?(?:\s+in\s+PATH|\s+executable)?",
+        # Quotes or a PATH/executable suffix are required: "cannot find the file specified" names no tool.
+        "(?i)(?:cannot|could not|unable to)\s+find\s+'([A-Za-z0-9._\-]+)'",
+        "(?i)(?:cannot|could not|unable to)\s+find\s+([A-Za-z0-9._\-]+)\s+(?:in\s+%?PATH%?|executable)",
         "(?i)missing required (?:tool|command|binary):\s*'?([A-Za-z0-9._\-]+)'?",
         "(?i)executable file not found in %?PATH%?:\s*'?([A-Za-z0-9._\-]+)'?"
     )

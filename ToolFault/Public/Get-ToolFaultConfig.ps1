@@ -31,6 +31,7 @@ function Get-ToolFaultConfig {
         UnattendedAllowList     = $effective.UnattendedAllowList
         MaxDepth                = $effective.MaxDepth
         NeverFault              = $effective.NeverFault
+        IssueReports            = $effective.IssueReports
         LlmConfig               = $effective.LlmConfig
         PolicyApplied           = $effective.PolicyApplied
     }

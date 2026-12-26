@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "version": "2026.12.23",
   "os": "windows",
   "generated": "2026-12-23",
   "description": "Post-install setup declarations for the shipped Windows catalog, keyed by tool id. See spec/Post-install setup proposal.md.",

@@ -99,7 +99,9 @@ function Invoke-ToolFaultCaptureCommand {
         if ($null -eq $app) {
             return [pscustomobject]@{ Found = $false; ExitCode = -1; Output = '' }
         }
-        $out = & $app.Source @Arguments 2>&1
+        $ErrorActionPreference = 'Continue'   # with Stop, Windows PowerShell throws on redirected stderr
+        # stderr lines arrive as error records; keep their text, not PowerShell's error formatting.
+        $out = & $app.Source @Arguments 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ } }
         $code = $LASTEXITCODE
         return [pscustomobject]@{
             Found    = $true
@@ -205,8 +207,9 @@ function Confirm-ToolFaultPackageInIndex {
         }
         'uv' {
             try {
+                Enable-ToolFaultTls12
                 $uri = "https://pypi.org/pypi/$([Uri]::EscapeDataString($Package))/json"
-                $meta = Invoke-RestMethod -Uri $uri -TimeoutSec 10 -ErrorAction Stop
+                $meta = Invoke-RestMethod -Uri $uri -TimeoutSec 10 -UseBasicParsing -ErrorAction Stop
                 if ($null -ne $meta -and $null -ne $meta.info) {
                     $pub = if ($meta.info.author) { $meta.info.author } elseif ($meta.info.maintainer) { $meta.info.maintainer } else { 'PyPI' }
                     return [pscustomobject]@{ Confirmed = $true; Name = $meta.info.name; Publisher = $pub; Version = $meta.info.version; Source = 'pypi'; ClaimsCommand = $true }
@@ -534,7 +537,7 @@ function New-ToolFaultLlmAdapterScriptBlock {
 
         $rawContent = $null
         if ($cfg.Provider -eq 'OpenAI') {
-            $headers = @{ Authorization = "Bearer $key"; 'Content-Type' = 'application/json' }
+            $headers = @{ Authorization = "Bearer $key" }
             $body = @{
                 model           = $cfg.Model
                 response_format = @{ type = 'json_object' }
@@ -543,14 +546,13 @@ function New-ToolFaultLlmAdapterScriptBlock {
                     @{ role = 'user';   content = $userPrompt }
                 )
             } | ConvertTo-Json -Depth 10
-            $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -Headers $headers -Body $body -TimeoutSec 20 -ErrorAction Stop
+            $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -UseBasicParsing -ContentType 'application/json; charset=utf-8' -Headers $headers -Body $body -TimeoutSec 20 -ErrorAction Stop
             $rawContent = $resp.choices[0].message.content
         } elseif ($cfg.Provider -eq 'Anthropic') {
             $headers = @{
                 'x-api-key'         = $key
                 'anthropic-version' = '2023-06-01'
                 'anthropic-beta'    = 'server-side-fallback-2026-07-01'
-                'Content-Type'      = 'application/json'
             }
             # Structured outputs constrain the reply to the candidate schema; nothing returned is executed.
             $schema = @{
@@ -583,7 +585,7 @@ function New-ToolFaultLlmAdapterScriptBlock {
                     @{ role = 'user'; content = $userPrompt }
                 )
             } | ConvertTo-Json -Depth 12
-            $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -Headers $headers -Body $body -TimeoutSec 120 -ErrorAction Stop
+            $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -UseBasicParsing -ContentType 'application/json; charset=utf-8' -Headers $headers -Body $body -TimeoutSec 120 -ErrorAction Stop
             if ($resp.stop_reason -eq 'refusal') {
                 Add-ToolFaultTrace "Anthropic LLM resolver declined the request ($($resp.stop_details.category))."
                 return $null
@@ -599,7 +601,7 @@ function New-ToolFaultLlmAdapterScriptBlock {
                     @{ role = 'user';   content = $userPrompt }
                 )
             } | ConvertTo-Json -Depth 10
-            $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -ContentType 'application/json' -Body $body -TimeoutSec 20 -ErrorAction Stop
+            $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -UseBasicParsing -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 20 -ErrorAction Stop
             $rawContent = $resp.message.content
         }
 
@@ -637,6 +639,7 @@ function Invoke-ToolFaultLlmResolver {
 
     $rawOutput = $null
     try {
+        Enable-ToolFaultTls12
         $rawOutput = & $llmResolver $request
     } catch {
         Add-ToolFaultTrace "LLM resolver error: $($_.Exception.Message)"

@@ -48,6 +48,19 @@ function Test-ToolFaultToolInstalled {
     return [pscustomobject]@{ Installed = $false; Command = $null; Path = $null }
 }
 
+function Test-ToolFaultStartFailureObservation {
+    # Versions up to 0.2.0 recorded "the package manager could not be started" as a failure of the recipe.
+    # It says nothing about the recipe, so such records are ignored.
+    param([psobject]$Observation)
+    return ([string]$Observation.error -match 'failed with exit code -1\. .*"Start"')
+}
+
+function Test-ToolFaultOutdatedFailure {
+    # A failure seen with another version of the catalog: the recipe may have been fixed since, so try again.
+    param([psobject]$Observation)
+    return ($Observation.catalogVersion -and [string]$Observation.catalogVersion -ne [string]$script:ShippedCatalogData.version)
+}
+
 function Get-ToolFaultRecipeObservationStatus {
     param(
         [Parameter(Mandatory)][psobject]$Tool,
@@ -67,7 +80,7 @@ function Get-ToolFaultRecipeObservationStatus {
 
         if ($archMatch -and $osMatch -and $scopeMatch) {
             if ($obs.result -eq 'ok') { $hasOk = $true }
-            elseif ($obs.result -eq 'failed') { $hasFailed = $true }
+            elseif ($obs.result -eq 'failed' -and -not (Test-ToolFaultStartFailureObservation -Observation $obs) -and -not (Test-ToolFaultOutdatedFailure -Observation $obs)) { $hasFailed = $true }
         }
     }
 
@@ -83,6 +96,7 @@ function Select-ToolFaultFittingRecipes {
         [Parameter(Mandatory)][string]$CommandName,
         [Parameter(Mandatory)][object[]]$Candidates,
         [Parameter(Mandatory)][string]$RequestedScope,
+        [switch]$RetryFailed,   # offer recipes that failed here before
         [psobject]$Platform = (Get-ToolFaultPlatformInfo),
         [psobject]$Config = (Get-ToolFaultEffectiveConfig)
     )
@@ -122,7 +136,7 @@ function Select-ToolFaultFittingRecipes {
 
                 # Failed observation check on this platform/scope
                 $obsStatus = Get-ToolFaultRecipeObservationStatus -Tool $tool -Recipe $recipe -Scope $TargetScope -Platform $Platform
-                if ($obsStatus.FailedBefore -and -not $obsStatus.VerifiedOk) { continue }
+                if ($obsStatus.FailedBefore -and -not $obsStatus.VerifiedOk -and -not $RetryFailed) { continue }
 
                 # Scope check
                 $declaredScopes = @($recipe.scopes)
@@ -192,7 +206,7 @@ function Select-ToolFaultFittingRecipes {
         return @($fitMatches | Sort-Object SortKey)
     }
 
-    $primary = & $fitForScope $RequestedScope
+    $primary = @(& $fitForScope $RequestedScope)
     if ($primary.Count -gt 0) {
         return [pscustomobject]@{
             Matches                = $primary
@@ -204,13 +218,52 @@ function Select-ToolFaultFittingRecipes {
     }
 
     $altScope = if ($RequestedScope -eq 'CurrentUser') { 'AllUsers' } else { 'CurrentUser' }
-    $alt = & $fitForScope $altScope
+    $alt = @(& $fitForScope $altScope)
     return [pscustomobject]@{
         Matches                = @()
         EffectiveScope         = $RequestedScope
         ScopeFallbackAvailable = ($alt.Count -gt 0)
         AlternateScope         = if ($alt.Count -gt 0) { $altScope } else { $null }
         AlternateMatches       = $alt
+    }
+}
+
+function Get-ToolFaultMissingRootMessage {
+    # A tool whose only recipes are 'preinstalled' comes with the OS: ToolFault cannot install it. Returns why
+    # a plan that needs it must stop, or $null when the tool has a real recipe.
+    param([Parameter(Mandatory)][psobject]$Tool, [string]$NeededBy)
+    if (@($Tool.recipes | Where-Object { $_.mechanism -ne 'preinstalled' }).Count -gt 0) { return $null }
+    $cmd = @($Tool.commands)[0]
+    $text = if ($NeededBy) { "Installing '$NeededBy' needs $cmd ($($Tool.name)), which is not on this machine." }
+            else { "$cmd ($($Tool.name)) normally comes with the operating system, and ToolFault cannot install it." }
+    if ($Tool.PSObject.Properties['missingHint'] -and $Tool.missingHint) { $text += "`n$($Tool.missingHint)" }
+    return $text
+}
+
+function New-ToolFaultBootstrapMatch {
+    # In an administrator session ToolFault adds a missing winget itself, as a step of the plan. Returns $null
+    # when it cannot: not elevated, not winget, or policy limits sources to ones that leave out the PowerShell Gallery.
+    param([Parameter(Mandatory)][psobject]$Tool, [Parameter(Mandatory)][psobject]$Platform, [Parameter(Mandatory)][psobject]$Config)
+    if ($Tool.id -ne 'winget' -or $Platform.OS -ne 'windows' -or -not $Platform.IsElevated) { return $null }
+    if ('winget' -notin @($Config.Mechanisms)) { return $null }
+    if ($null -ne $Config.PolicyAllowedSources -and @($Config.PolicyAllowedSources).Count -gt 0 -and 'PSGallery' -notin @($Config.PolicyAllowedSources)) { return $null }
+    return [pscustomobject]@{
+        Tool           = $Tool
+        Recipe         = [pscustomobject]@{
+            mechanism = 'winget-bootstrap'; package = 'Microsoft.WinGet.Client'; source = 'PSGallery'; requires = @()
+            arch = @('x64', 'arm64'); scopes = @('AllUsers'); minOS = $null
+            path = [pscustomobject]@{ hints = @('%LOCALAPPDATA%\Microsoft\WindowsApps'); persist = 'installer' }
+        }
+        ResolverSource = 'Shipped'
+        Trust          = 'Catalog'
+        Publisher      = 'Microsoft'
+        Reason         = $null
+        Scope          = 'AllUsers'
+        ScopeBehavior  = 'Declared'
+        Arch           = $Platform.NativeArch
+        Emulated       = $false
+        Untested       = $false
+        VerifiedOk     = $false
     }
 }
 
@@ -276,6 +329,7 @@ function New-ToolFaultPlan {
         [Parameter(Mandatory)][string[]]$Commands,
         [ValidateSet('CurrentUser', 'AllUsers')][string]$Scope,
         [hashtable]$PreferredToolByCommand = @{},
+        [string]$ToolId,   # plan this catalog tool only, whatever else provides the command
         [psobject]$Platform = (Get-ToolFaultPlatformInfo),
         [psobject]$Config = (Get-ToolFaultEffectiveConfig),
         [switch]$SkipNetwork,
@@ -324,7 +378,7 @@ function New-ToolFaultPlan {
             $depTool = $script:ToolIdIndex[$DepId]
         } else {
             # Fallback: resolve by command name through resolver chain
-            $depCands = Resolve-ToolFaultCommandCandidates -CommandName $DepId -Platform $Platform -Config $Config -SkipNetwork:$SkipNetwork
+            $depCands = @(Resolve-ToolFaultCommandCandidates -CommandName $DepId -Platform $Platform -Config $Config -SkipNetwork:$SkipNetwork)
             if ($depCands.Count -gt 0) {
                 $depTool = $depCands[0].Tool
             }
@@ -339,6 +393,14 @@ function New-ToolFaultPlan {
         if ($instCheck.Installed) {
             return
         }
+        $missingRoot = Get-ToolFaultMissingRootMessage -Tool $depTool -NeededBy $cmdName
+        if ($missingRoot) {
+            $boot = New-ToolFaultBootstrapMatch -Tool $depTool -Platform $Platform -Config $Config
+            if ($null -eq $boot) { throw $missingRoot }
+            $null = $addedToolIds.Add($depTool.id)
+            $orderedSteps.Add((New-ToolFaultPlanStep -Order ($orderedSteps.Count + 1) -FitMatch $boot -CommandName @($depTool.commands)[0] -Platform $Platform -IsDependency $true))
+            return
+        }
 
         $null = $visiting.Add($DepId)
         try {
@@ -349,7 +411,7 @@ function New-ToolFaultPlan {
                 Publisher      = $null
                 Reason         = $null
             }
-            $fit = Select-ToolFaultFittingRecipes -CommandName $DepId -Candidates @($depCand) -RequestedScope $DepScope -Platform $Platform -Config $Config
+            $fit = Select-ToolFaultFittingRecipes -CommandName $DepId -Candidates @($depCand) -RequestedScope $DepScope -RetryFailed:([bool]$ToolId) -Platform $Platform -Config $Config
             $chosen = if ($fit.Matches.Count -gt 0) {
                 $fit.Matches[0]
             } elseif ($fit.ScopeFallbackAvailable -and $fit.AlternateMatches.Count -gt 0) {
@@ -385,13 +447,37 @@ function New-ToolFaultPlan {
             break
         }
 
-        $candidates = Resolve-ToolFaultCommandCandidates -CommandName $cmdName -Platform $Platform -Config $Config -SkipNetwork:$SkipNetwork -ConfirmNetworkSearch $ConfirmNetworkSearch
+        $candidates = @(if ($ToolId) {
+            if ($script:ToolIdIndex.ContainsKey($ToolId)) {
+                $only = $script:ToolIdIndex[$ToolId]
+                [pscustomobject]@{ Tool = $only; ResolverSource = [string]$only.CatalogLayer; Trust = 'Catalog'; Publisher = $null; Reason = $null }
+            }
+        } else {
+            Resolve-ToolFaultCommandCandidates -CommandName $cmdName -Platform $Platform -Config $Config -SkipNetwork:$SkipNetwork -ConfirmNetworkSearch $ConfirmNetworkSearch
+        })
         if ($candidates.Count -eq 0) {
             $planError = "No recipe found for command '$cmdName'."
             break
         }
 
-        $fit = Select-ToolFaultFittingRecipes -CommandName $cmdName -Candidates $candidates -RequestedScope $requestedScope -Platform $Platform -Config $Config
+        # Something that only comes with the OS cannot be installed in any scope, so say so before asking about scope.
+        if ($candidates.Count -eq 1 -and -not (Test-ToolFaultToolInstalled -Tool $candidates[0].Tool).Installed) {
+            $missingRoot = Get-ToolFaultMissingRootMessage -Tool $candidates[0].Tool
+            if ($missingRoot) {
+                $boot = New-ToolFaultBootstrapMatch -Tool $candidates[0].Tool -Platform $Platform -Config $Config
+                if ($null -ne $boot) {
+                    if ($addedToolIds.Add($boot.Tool.id)) {
+                        $orderedSteps.Add((New-ToolFaultPlanStep -Order ($orderedSteps.Count + 1) -FitMatch $boot -CommandName $cmdName -Platform $Platform))
+                    }
+                    continue
+                }
+                $planError = $missingRoot
+                $failureNote = $missingRoot
+                break
+            }
+        }
+
+        $fit = Select-ToolFaultFittingRecipes -CommandName $cmdName -Candidates $candidates -RequestedScope $requestedScope -RetryFailed:([bool]$ToolId) -Platform $Platform -Config $Config
 
         if ($fit.Matches.Count -eq 0) {
             if ($fit.ScopeFallbackAvailable) {
@@ -458,6 +544,7 @@ function New-ToolFaultPlan {
             }
         } catch {
             $planError = $_.Exception.Message
+            $failureNote = $planError   # the command is known; say why it is not offered
             break
         }
 

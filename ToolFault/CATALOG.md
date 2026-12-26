@@ -1,6 +1,6 @@
 # ToolFault Shipped Catalog (Windows)
 
-Generated from `Catalog/windows.json` (schema 1, date 2026-12-23).
+Generated from `Catalog/windows.json` (version 2026.12.26, schema 1, date 2026-12-26).
 
 ToolFault seed catalog: 290 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
 

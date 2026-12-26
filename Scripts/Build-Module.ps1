@@ -1,8 +1,9 @@
+#Requires -Version 7.4
 <#
 .SYNOPSIS
     Builds the release copy of the ToolFault module: one .psm1 with every script inlined.
 .DESCRIPTION
-    The source module dot-sources 31 files at import. Inlining them into the .psm1 cuts about 0.15 s from
+    The source module dot-sources 36 files at import. Inlining them into the .psm1 cuts about 0.15 s from
     every new PowerShell session that imports ToolFault. The release copy is what gets published:
 
         ./Scripts/Build-Module.ps1

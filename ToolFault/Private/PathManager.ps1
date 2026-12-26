@@ -94,6 +94,7 @@ function Invoke-ToolFaultExternalProbe {
     try {
         $cmd = Get-Command -Name $FilePath -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -eq $cmd) { return $null }
+        $ErrorActionPreference = 'Continue'   # with Stop, Windows PowerShell throws on redirected stderr
         $out = & $cmd.Source @Arguments 2>$null
         if ($LASTEXITCODE -eq 0 -and $out) {
             return (($out | Out-String).Trim())
