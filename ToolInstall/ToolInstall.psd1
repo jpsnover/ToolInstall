@@ -1,0 +1,91 @@
+@{
+    RootModule        = 'ToolInstall.psm1'
+    ModuleVersion     = '0.3.2'
+    GUID              = '15c113a4-8e18-48b0-831e-a1d8fe0b9f73'
+    Author            = 'Jeffrey Snover'
+    CompanyName       = 'Jeffrey Snover'
+    Copyright         = '(c) 2026 Jeffrey Snover. MIT License.'
+    Description       = 'PowerShell module (Windows PowerShell 5.1 and PowerShell 7) that treats a missing command as a page fault: resolves a catalog or index recipe, prompts for consent, installs dependencies and the tool, refreshes PATH, verifies the binary, and resumes execution.'
+    PowerShellVersion = '5.1'
+    DotNetFrameworkVersion = '4.7.1'
+    CompatiblePSEditions = @('Desktop', 'Core')
+    FunctionsToExport = @(
+        'Enable-TI',
+        'Disable-TI',
+        'Invoke-TI',
+        'Install-Tool',
+        'Resolve-TI',
+        'Get-TIRecipe',
+        'Find-TIRecipe',
+        'Test-TIRecipe',
+        'Export-TIRecipe',
+        'Update-TICatalog',
+        'Get-TIHistory',
+        'Get-TIFailure',
+        'Submit-TIIssue',
+        'Get-TIConfig',
+        'Set-TIConfig',
+        'Register-TIResolver',
+        'Get-TISetup',
+        'Invoke-TISetup',
+        'Get-TISetupProfile',
+        'Set-TISetupProfile',
+        'Export-TISetupProfile',
+        'Import-TISetupProfile'
+    )
+    CmdletsToExport   = @()
+    VariablesToExport = @()
+    AliasesToExport   = @()
+    FileList          = @(
+        'CATALOG.md',
+        'LICENSE.txt',
+        'ToolInstall.psd1',
+        'ToolInstall.psm1',
+        'Catalog\linux.json',
+        'Catalog\macos.json',
+        'Catalog\windows.json',
+        'Catalog\windows.setup.json',
+        'Private\Audit.ps1',
+        'Private\Catalog.ps1',
+        'Private\Compat.ps1',
+        'Private\Config.ps1',
+        'Private\Consent.ps1',
+        'Private\Handler.ps1',
+        'Private\Mechanisms.ps1',
+        'Private\PathManager.ps1',
+        'Private\Planner.ps1',
+        'Private\Platform.ps1',
+        'Private\Report.ps1',
+        'Private\Resolvers.ps1',
+        'Private\Setup.ps1',
+        'Private\Typo.ps1',
+        'Public\Disable-TI.ps1',
+        'Public\Enable-TI.ps1',
+        'Public\Export-TIRecipe.ps1',
+        'Public\Export-TISetupProfile.ps1',
+        'Public\Find-TIRecipe.ps1',
+        'Public\Get-TIConfig.ps1',
+        'Public\Get-TIFailure.ps1',
+        'Public\Get-TIHistory.ps1',
+        'Public\Get-TIRecipe.ps1',
+        'Public\Get-TISetup.ps1',
+        'Public\Get-TISetupProfile.ps1',
+        'Public\Import-TISetupProfile.ps1',
+        'Public\Install-Tool.ps1',
+        'Public\Invoke-TI.ps1',
+        'Public\Invoke-TISetup.ps1',
+        'Public\Register-TIResolver.ps1',
+        'Public\Resolve-TI.ps1',
+        'Public\Set-TIConfig.ps1',
+        'Public\Set-TISetupProfile.ps1',
+        'Public\Submit-TIIssue.ps1',
+        'Public\Test-TIRecipe.ps1',
+        'Public\Update-TICatalog.ps1'
+    )
+    PrivateData       = @{
+        PSData = @{
+            Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolInstall', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
+            ReleaseNotes = '0.3.2: when Notepad is missing (as in Windows Sandbox), notepad offers Notepad++ in its place and adds a notepad alias to the PowerShell profile, never when Notepad is installed; packages found by search no longer outrank the reviewed catalog, so chrome no longer offers Dichromate.'
+        }
+    }
+}

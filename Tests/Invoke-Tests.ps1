@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs the ToolFault Pester suite. Pinned to Pester 5.x (Pester 6.2 on the dev machine fails even trivial tests).
+    Runs the ToolInstall Pester suite. Pinned to Pester 5.x (Pester 6.2 on the dev machine fails even trivial tests).
 #>
 [CmdletBinding()]
 param([string]$Output = 'Normal')

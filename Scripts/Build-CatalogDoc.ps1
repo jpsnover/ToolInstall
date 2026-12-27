@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-    Generates ToolFault/CATALOG.md from ToolFault/Catalog/windows.json.
+    Generates ToolInstall/CATALOG.md from ToolInstall/Catalog/windows.json.
 #>
 [CmdletBinding()]
 param(
-    [string]$CatalogPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolFault\Catalog\windows.json'),
-    [string]$OutputPath  = (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolFault\CATALOG.md')
+    [string]$CatalogPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolInstall\Catalog\windows.json'),
+    [string]$OutputPath  = (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolInstall\CATALOG.md')
 )
 
 $data = Get-Content -LiteralPath $CatalogPath -Raw -Encoding utf8 | ConvertFrom-Json
 $sb = [System.Text.StringBuilder]::new()
 
-$null = $sb.AppendLine('# ToolFault Shipped Catalog (Windows)')
+$null = $sb.AppendLine('# ToolInstall Shipped Catalog (Windows)')
 $null = $sb.AppendLine()
 $null = $sb.AppendLine("Generated from ``Catalog/windows.json`` (version $($data.version), schema $($data.schema), date $($data.generated)).")
 $null = $sb.AppendLine()
@@ -53,7 +53,7 @@ if (Test-Path -LiteralPath $setupPath) {
     $null = $sb.AppendLine()
     $null = $sb.AppendLine('## Post-install setup')
     $null = $sb.AppendLine()
-    $null = $sb.AppendLine('Steps ToolFault runs after install when their check says they are needed. `install` steps join the consent prompt; `beforeResume` steps run before the first resume; `onFailure` steps run when the tool fails with a matching error.')
+    $null = $sb.AppendLine('Steps ToolInstall runs after install when their check says they are needed. `install` steps join the consent prompt; `beforeResume` steps run before the first resume; `onFailure` steps run when the tool fails with a matching error.')
     $null = $sb.AppendLine()
     $null = $sb.AppendLine('| Tool | Step | Kind | When | Does |')
     $null = $sb.AppendLine('| --- | --- | --- | --- | --- |')
