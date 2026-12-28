@@ -1,0 +1,91 @@
+# Installs, checks and uninstalls catalog tools for real, on x64 and ARM64 Windows.
+# Weekly: every tool. By hand: every tool, or the ids you type. When the test script changes: a few small tools.
+name: Catalog installs
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: Tool ids to test, separated by spaces. Leave empty for the whole catalog.
+        required: false
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/catalog.yml
+      - Scripts/Test-Catalog.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  TOOL_IDS: ${{ github.event_name == 'push' && 'jq clasp gws cfn-lint mxc a365' || inputs.ids }}
+
+jobs:
+  shards:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - id: pick
+        shell: pwsh
+        run: |
+          $n = if ("$env:TOOL_IDS".Trim()) { 1 } else { 8 }
+          "list=$(ConvertTo-Json @(0..($n - 1)) -Compress)" >> $env:GITHUB_OUTPUT
+
+  install:
+    name: ${{ matrix.arch }}, part ${{ matrix.shard }}
+    needs: shards
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        shard: ${{ fromJson(needs.shards.outputs.list) }}
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ strategy.job-total }}
+      RESULT: results/${{ matrix.arch }}-${{ matrix.shard }}.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install, check and uninstall each tool
+        shell: pwsh
+        run: ./Scripts/Test-Catalog.ps1 -Id (-split $env:TOOL_IDS) -Shard $env:SHARD -Of ($env:SHARDS / 2) -ResultPath $env:RESULT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: catalog-${{ matrix.arch }}-${{ matrix.shard }}
+          path: results/
+
+  report:
+    needs: install
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: catalog-*
+          path: results
+          merge-multiple: true
+      - name: Summarize, and fail if any tool failed
+        shell: pwsh
+        run: ./Scripts/Test-Catalog.ps1 -Report results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: catalog-results
+          path: results/catalog-results.csv

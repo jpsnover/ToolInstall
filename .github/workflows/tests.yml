@@ -1,0 +1,50 @@
+# Runs the Pester suite on x64 and ARM64 Windows, in PowerShell 7 and Windows PowerShell 5.1.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.arch }}, ${{ matrix.edition }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        shell: [pwsh, powershell]
+        include:
+          - { arch: x64, os: windows-latest }
+          - { arch: arm64, os: windows-11-arm }
+          - { shell: pwsh, edition: PowerShell 7 }
+          - { shell: powershell, edition: Windows PowerShell 5.1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test in PowerShell 7
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: ./Tests/Invoke-Tests.ps1
+      - name: Test in Windows PowerShell 5.1
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: ./Tests/Invoke-Tests.ps1
+      - name: Build the release copy and import it
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: |
+          ./Scripts/Build-Module.ps1
+          Import-Module ./out/ToolInstall/ToolInstall.psd1 -ErrorAction Stop
+          if (-not (Get-TIRecipe -Command git)) { throw 'The built module has no catalog.' }

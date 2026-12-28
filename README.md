@@ -1,5 +1,7 @@
 # ToolInstall
 
+[![Tests](https://github.com/jpsnover/ToolInstall/actions/workflows/tests.yml/badge.svg)](https://github.com/jpsnover/ToolInstall/actions/workflows/tests.yml)
+
 ToolInstall is a PowerShell module that treats a missing command as a page fault. When you type a
 command that isn't installed, ToolInstall maps it to an install recipe, shows you one plan, asks for
 consent, installs the tool (and anything the install needs), then runs your original command with
@@ -123,5 +125,7 @@ with an older one.
 - `Data/`: the source data file for the Windows seed catalog
 - `spec/`: the design spec
 - `Tests/`: Pester suite; run `Tests/Invoke-Tests.ps1` in both `pwsh` and `powershell` (needs Pester 5)
+- `Scripts/Test-Catalog.ps1`: installs, checks and uninstalls catalog tools for real; only for GitHub Actions or a throwaway machine
+- `.github/workflows/`: `tests.yml` runs the suite on x64 and ARM64 for every push; `catalog.yml` installs the whole catalog every Monday, or the tools you name
 - `Scripts/Build-Module.ps1`: builds the release copy in `out/ToolInstall`, with every script inlined into one `.psm1` for faster import. Publish from there:
   `Publish-PSResource -Path .\out\ToolInstall -Repository PSGallery -ApiKey ...`

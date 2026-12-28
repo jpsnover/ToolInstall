@@ -12,4 +12,12 @@ $cfg.Run.Path = $PSScriptRoot
 $cfg.Run.PassThru = $true
 $cfg.Output.Verbosity = $Output
 $r = Invoke-Pester -Configuration $cfg
-if ($r.FailedCount -gt 0) { exit 1 }
+if ($env:GITHUB_ACTIONS) {
+    foreach ($t in $r.Failed) {
+        $why = "$($t.ExpandedPath)`n$(@($t.ErrorRecord)[0])" -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
+        Write-Host "::error title=Test failed::$why"
+    }
+    Write-Host "::notice title=PowerShell $($PSVersionTable.PSVersion)::$($r.PassedCount) passed, $($r.FailedCount) failed, $($r.SkippedCount) skipped"
+}
+# A container that fails to load runs no tests, so its failures are not in FailedCount.
+if ($r.Result -ne 'Passed') { exit 1 }
