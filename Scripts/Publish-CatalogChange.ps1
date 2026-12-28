@@ -4,7 +4,8 @@
     Puts the result of Find-CatalogChange.ps1 on GitHub: changes in a pull request, findings in an issue.
 .DESCRIPTION
     For .github/workflows/catalog-changes.yml. It never writes to main. It leaves the pull request alone when a person
-    has added commits to it, and does not propose changes again that were refused by closing the pull request.
+    has added commits to it, and does not propose changes again that were refused by closing the pull request. When main
+    has moved on, it makes the branch again from main, so that the tests use the newest code.
 .PARAMETER ResultFolder
     The folder with changes.md, findings.md, result.json and the changed catalog files.
 #>
@@ -45,8 +46,8 @@ if ($result.changes -eq 0) { Write-Host 'No changes to propose.'; return }
 $mark = "<!-- catalog-changes: $($result.key) -->"
 $prs = Get-List 'Looking for earlier pull requests' @('pr', 'list', '--state', 'all', '--head', $branch, '--limit', '100', '--json', 'number,state,body')
 $same = $prs | Where-Object { $_.state -in 'OPEN', 'CLOSED' -and "$($_.body)".Contains($mark) } | Select-Object -First 1
-if ($same) { Write-Host "Pull request $($same.number) ($($same.state.ToLowerInvariant())) already proposed exactly these changes."; return }
 $open = $prs | Where-Object state -eq 'OPEN' | Select-Object -First 1
+if ($same -and $same.state -eq 'CLOSED') { Write-Host "Pull request $($same.number) proposed exactly these changes and was closed, so they are not proposed again."; return }
 
 $remote = Invoke-Tool 'Looking for the branch of the pull request' git @('ls-remote', '--heads', 'origin', $branch)
 if ($remote) {
@@ -56,9 +57,15 @@ if ($remote) {
         Write-Host "::warning title=Pull request $($open.number) was left alone::It has commits from a person, and updating it would remove them. Merge or close it, and the next run proposes the newer changes."
         return
     }
+    if ($same) {
+        # Exit code 1 only means that main has moved on. Then the branch is made again, so that it is tested with today's code.
+        $null = & git merge-base --is-ancestor HEAD "origin/$branch"
+        if ($LASTEXITCODE -eq 0) { Write-Host "Pull request $($same.number) already proposes exactly these changes."; return }
+    }
 }
 
-foreach ($f in $files) { Copy-Item -LiteralPath (Join-Path $ResultFolder $f) -Destination $f -Force }
+# Written as new files, not copied: a copy keeps its old time, and git can then miss a change that keeps the size the same.
+foreach ($f in $files) { [System.IO.File]::WriteAllBytes((Join-Path $repo $f), [System.IO.File]::ReadAllBytes((Join-Path (Resolve-Path -LiteralPath $ResultFolder).Path $f))) }
 $null = Invoke-Tool 'Making the branch' git @('switch', '-C', $branch)
 $null = Invoke-Tool 'Adding the changed files' git (@('add', '--') + $files)
 $title = "Catalog $($result.version): changes in $(@($result.ids).Count) tools"

@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TOOL_IDS: ${{ github.event_name == 'push' && 'jq clasp gws cfn-lint mxc a365' || inputs.ids }}
+  TOOL_IDS: ${{ github.event_name == 'push' && 'jq clasp gws cfn-lint mxc a365 smartmontools' || inputs.ids }}
 
 jobs:
   shards:

@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolInstall.psm1'
-    ModuleVersion     = '0.3.7'
+    ModuleVersion     = '0.3.8'
     GUID              = '15c113a4-8e18-48b0-831e-a1d8fe0b9f73'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -91,7 +91,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolInstall', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.7: Get-TIUpdate and Update-Tool find and install newer versions of your tools, with a weekly notice. Update-TICatalog gets the newest catalog, and ToolInstall offers it when a tool is not in yours. Tools that do not fit your version or type of Windows say so. Every error now says what was being done, what went wrong, where, and what to do next; details are in toolinstall.log. Changed: a command that fails ends only that command, not the whole script; use -ErrorAction Stop or try to stop.'
+            ReleaseNotes = '0.3.8: Tools whose winget installer is 32-bit but whose program is 64-bit, such as smartmontools, are no longer reported as failed. Test-TIRecipe uninstalls winget tools without asking. 0.3.7: Get-TIUpdate and Update-Tool find and install newer versions of your tools, with a weekly notice. Update-TICatalog gets the newest catalog, and ToolInstall offers it when a tool is not in yours. Tools that do not fit your version or type of Windows say so. Every error now says what was being done, what went wrong, where, and what to do next; details are in toolinstall.log. Changed: a command that fails ends only that command, not the whole script; use -ErrorAction Stop or try to stop.'
         }
     }
 }

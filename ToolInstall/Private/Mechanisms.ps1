@@ -551,6 +551,8 @@ function Get-TIUninstallCommandSpec {
         'winget' {
             $filePath = Resolve-TIMechanismExecutable 'winget'
             $cmdArgList.Add('uninstall'); $cmdArgList.Add('--id'); $cmdArgList.Add($pkg); $cmdArgList.Add('--exact')
+            # Nobody can answer a question here: winget's output is captured.
+            $cmdArgList.Add('--silent'); $cmdArgList.Add('--accept-source-agreements'); $cmdArgList.Add('--disable-interactivity')
         }
         'scoop' {
             $filePath = Resolve-TIMechanismExecutable 'scoop'
@@ -808,6 +810,9 @@ function Invoke-TIVerifyCommand {
     # uv writes a launcher for its own architecture, whatever Python runs the tool.
     $mechs = @($Tool.recipes | Where-Object { $_ } | ForEach-Object { [string]$_.mechanism } | Select-Object -Unique)
     if ($mechs.Count -eq 1 -and $mechs[0] -eq 'uv') { $PlannedArch = 'any' }
+    # winget gives the architecture of the installer. A 32-bit installer often holds a 64-bit program (smartmontools,
+    # tesseract), so after one of those any program that this PC can run is right.
+    if ($mechs.Count -eq 1 -and $mechs[0] -eq 'winget' -and $PlannedArch -eq 'x86') { $PlannedArch = 'any' }
 
     $archInfo = Get-TIBinaryArchitecture -Path $BinaryPath
     $archMatched = Test-TIBinaryArchMatch -BinaryArchInfo $archInfo -PlannedArch $PlannedArch -Platform $Platform

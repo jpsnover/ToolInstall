@@ -431,6 +431,13 @@ if (`$args[0] -eq 'pr' -and `$args[1] -eq 'create' -and (Test-Path '$root/forbid
         foreach ($f in $files) { Set-Content (Join-Path $res $f) 'newer' }
         & $say 'K2' 1
         & $run | Should -Match 'pr edit 8'
+
+        # The same changes again: nothing to do, until main has newer code to test them with.
+        '[{"number":8,"state":"OPEN","body":"<!-- catalog-changes: K2 -->"}]' | Set-Content "$root/pr.json"
+        & $run | Should -Not -Match 'pr edit|workflow run'
+        & $g switch main; Set-Content (Join-Path $work 'code.txt') 'fixed'; & $g add -A; & $g commit -q -m fix; & $g push -q origin main
+        & $run | Should -Match '(?s)pr edit 8.*workflow run tests'
+        git -C "$root/server.git" show 'catalog-update:code.txt' | Should -Be 'fixed'
         & $g switch catalog-update; Set-Content (Join-Path $work 'mine.txt') 'x'; & $g add -A; & $g commit -q -m mine; & $g push -q origin catalog-update
         & $say 'K3' 1
         & $run | Should -Not -Match 'pr edit|workflow run'
@@ -957,7 +964,7 @@ function Add-AppxPackage { param([switch]`$RegisterByFamilyName, `$MainPackage) 
     }
 }
 
-Describe 'Python tools that are x64 only' {
+Describe 'Architecture of what was installed' {
     It 'accepts an ARM64 uv launcher, but not an ARM64 binary from winget' {
         InModuleScope ToolInstall {
             $arm = (Get-TIPlatformInfo).PSObject.Copy(); $arm.NativeArch = 'arm64'
@@ -967,6 +974,25 @@ Describe 'Python tools that are x64 only' {
                 $tool = [pscustomobject]@{ verify = [pscustomobject]@{ type = 'exists' }; recipes = @([pscustomobject]@{ mechanism = $case[0] }) }
                 (Invoke-TIVerifyCommand -Tool $tool -BinaryPath $exe -PlannedArch x64 -Platform $arm).Passed | Should -Be $case[1] -Because $case[0]
             }
+        }
+    }
+    It 'accepts a 64-bit program from a 32-bit winget installer, but not one that the PC cannot run' {
+        InModuleScope ToolInstall {
+            $exe = Join-Path $TestDrive 'smartctl.exe'; Set-Content -LiteralPath $exe -Value 'x'
+            $tool = [pscustomobject]@{ verify = [pscustomobject]@{ type = 'exists' }; recipes = @([pscustomobject]@{ mechanism = 'winget' }) }
+            # processor, planned, landed, right
+            foreach ($case in @(@('x64', 'x86', 'x64', $true), @('arm64', 'x86', 'x64', $true), @('x64', 'x86', 'x86', $true), @('x64', 'x86', 'arm64', $false), @('x64', 'x64', 'x86', $false))) {
+                $pc = (Get-TIPlatformInfo).PSObject.Copy(); $pc.NativeArch = $case[0]; $script:landed = $case[2]
+                Mock Get-TIBinaryArchitecture { [pscustomobject]@{ Architecture = $script:landed; Architectures = @($script:landed); Runtime = $null } }
+                (Invoke-TIVerifyCommand -Tool $tool -BinaryPath $exe -PlannedArch $case[1] -Platform $pc).Passed | Should -Be $case[3] -Because ($case -join ' ')
+            }
+        }
+    }
+    It 'uninstalls with winget without asking anything' {
+        InModuleScope ToolInstall {
+            Mock Resolve-TIMechanismExecutable { 'winget' }
+            $a = (Get-TIUninstallCommandSpec -Recipe (Get-TIRecipe -Id smartmontools).recipes[0]).Arguments
+            foreach ($x in '--silent', '--accept-source-agreements', '--disable-interactivity') { $a | Should -Contain $x }
         }
     }
     It 'asks uv for x64 Python on ARM64 and not on x64' {
