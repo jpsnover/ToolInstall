@@ -41,7 +41,13 @@ function Initialize-TINativeMethods {
 }
 
 function ConvertFrom-TIArchitectureEnum {
-    param([System.Runtime.InteropServices.Architecture]$Arch)
+    param([AllowNull()][object]$Arch)
+    if ($null -eq $Arch) {
+        # Seen in Windows PowerShell 5.1 on some PCs: .NET gives nothing. Windows sets this for each process.
+        $name = [string]$env:PROCESSOR_ARCHITECTURE
+        Write-TIFallback '.NET did not give the processor type' "PROCESSOR_ARCHITECTURE, which is '$name'"
+        return $(switch ($name) { 'AMD64' { 'x64' } default { $name.ToLowerInvariant() } })
+    }
     switch ($Arch) {
         ([System.Runtime.InteropServices.Architecture]::Arm64) { return 'arm64' }
         ([System.Runtime.InteropServices.Architecture]::X64)   { return 'x64' }

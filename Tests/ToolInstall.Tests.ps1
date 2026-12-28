@@ -1631,6 +1631,18 @@ Describe 'Fault path end to end' {
     }
 }
 
+Describe 'Processor type' {
+    It 'uses the value of Windows when .NET gives none' {
+        InModuleScope ToolInstall {
+            $before = $env:PROCESSOR_ARCHITECTURE
+            try {
+                foreach ($case in @('AMD64', 'x64'), @('ARM64', 'arm64'), @('x86', 'x86')) { $env:PROCESSOR_ARCHITECTURE = $case[0]; ConvertFrom-TIArchitectureEnum $null | Should -Be $case[1] }
+            } finally { $env:PROCESSOR_ARCHITECTURE = $before }
+            ConvertFrom-TIArchitectureEnum ([System.Runtime.InteropServices.Architecture]::X64) | Should -Be 'x64'
+        }
+    }
+}
+
 Describe 'Missing commands in scripts' {
     BeforeAll {
         # A real session in a child PowerShell, fed line by line as if typed. Only the install itself is replaced.
@@ -1642,7 +1654,7 @@ Describe 'Missing commands in scripts' {
         Set-Content (Join-Path $dir 'dot.ps1') 'zzdotted'
         Set-Content (Join-Path $dir 'mod.psm1') 'try { zzmodbody } catch { "" }; function Get-ModThing { try { zzmodule } catch { "" } }; function Get-ModBlock([scriptblock]$b) { try { & $b } catch { "" } }'
         Set-Content (Join-Path $dir 'profile.ps1') 'try { zzprofile } catch { "" }', 'function helper { zzhelper }'
-        function Invoke-TypedSession([string]$Origin, [string]$CommandLine = '$false') {
+        function Invoke-TypedSession([string]$Origin, [string]$CommandLine = '$false', [string]$Main = 'main.ps1') {
             $start = Join-Path $dir "start-$Origin.ps1"
             Set-Content $start @"
 `$env:TOOLINSTALL_DATA_DIR = '$dir\data-$Origin'
@@ -1652,9 +1664,11 @@ Enable-TI
 & (Get-Module ToolInstall) { `$script:CommandLineSession = $CommandLine; `$script:FaultCall = { param(`$Name, `$Peers) [Console]::WriteLine("ASKED `$Name"); if (`$Name -like 'zzno*') { Invoke-TI -Name `$Name }; [pscustomobject]@{ Path = '$dir\tool.ps1'; Resume = `$true } } }
 `$global:PROFILE = '$dir\profile.ps1'
 "@
-            $lines = ". '$start'", 'zztyped', "& '$dir\main.ps1'", ". '$dir\profile.ps1'", 'helper', 'function prompt { try { zzprompt } catch { "" }; "> " }', '$null = prompt',
+            $lines = ". '$start'", 'zztyped', "& '$dir\$Main'", ". '$dir\profile.ps1'", 'helper', 'function prompt { try { zzprompt } catch { "" }; "> " }', '$null = prompt',
                 'function sess { param($a) }; Register-ArgumentCompleter -CommandName sess -ParameterName a -ScriptBlock { try { zzcomplete } catch { "" } }', '$null = TabExpansion2 "sess -a " 8', 'exit'
             $exe = InModuleScope ToolInstall { Get-TIHostPath }
+            # These sessions write errors on purpose, and 5.1 would end the test at the first one if errors are set to stop.
+            $ErrorActionPreference = 'Continue'
             $out = @($lines | & $exe -NoProfile -NoLogo -ExecutionPolicy Bypass -Command - 2>&1 | ForEach-Object { "$_" })
             [pscustomobject]@{ Asked = @($out -match '^ASKED ' -replace '^ASKED ' | Select-Object -Unique); Text = $out -join "`n" }
         }
@@ -1668,15 +1682,19 @@ Enable-TI
     }
     It 'lets a script go on after a command that was not installed, as PowerShell does' {
         # Nobody can answer in these sessions, so nothing is installed.
-        Set-Content (Join-Path $dir 'main.ps1') 'zzno1', '"after plain"', 'try { zzno2; "not here" } catch { "caught" }', '"after try"', '& { $ErrorActionPreference = "Stop"; zzno3; "not here" }', '"not here"'
-        $r = Invoke-TypedSession Script
+        Set-Content (Join-Path $dir 'no.ps1') 'zzno1', '"after plain"', 'try { zzno2; "not here" } catch { "caught" }', '"after try"', '& { $ErrorActionPreference = "Stop"; zzno3; "not here" }', '"not here"'
+        $r = Invoke-TypedSession Script -Main no.ps1
         $r.Text | Should -Match '(?s)after plain.*caught.*after try' -Because $r.Text
         $r.Text | Should -Not -Match '(?m)^not here'
         # The rest of a pipeline does not run without it.
         $kept = Join-Path $dir 'kept.txt'; Set-Content $kept 'text'
-        Set-Content (Join-Path $dir 'main.ps1') "zzno4 | Out-File '$kept'"
-        (Invoke-TypedSession Script).Asked | Should -Contain 'zzno4'
+        Set-Content (Join-Path $dir 'no.ps1') "zzno4 | Out-File '$kept'"
+        (Invoke-TypedSession Script -Main no.ps1).Asked | Should -Contain 'zzno4'
         Get-Content $kept | Should -Be 'text'
+    }
+    It 'reacts everywhere with FaultOrigin Any, which also shows that these sessions reach every place' {
+        $r = Invoke-TypedSession Any
+        foreach ($n in 'zztyped', 'zzscript', 'zzmodbody', 'zzmodule', 'zzmodblock', 'zzevent', 'zzprofile', 'zzprompt', 'zzcomplete') { $r.Asked | Should -Contain $n -Because $r.Text }
     }
     It 'reacts only to typed commands with FaultOrigin Runspace' {
         (Invoke-TypedSession Runspace).Asked -join ' ' | Should -Be 'zztyped'
