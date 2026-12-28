@@ -56,7 +56,7 @@ function Export-TIRecipe {
     }
 
     if ($entries.Count -eq 0) {
-        Write-Warning 'ToolInstall: No matching learned recipes found to export.'
+        Write-TIProblem -Goal 'Exporting recipes that this PC learned' -Problem "No learned recipe matches, in '$(Get-TILearnedCatalogPath)'." -NextSteps 'See what was learned: Get-TIRecipe -Layer Learned', 'Install a tool that is not in the catalog first, and export it then'
         return $null
     }
 

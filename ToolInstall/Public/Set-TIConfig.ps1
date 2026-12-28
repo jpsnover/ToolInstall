@@ -67,6 +67,13 @@ function Set-TIConfig {
     .PARAMETER IssueReports
         Prompt, the initial setting, asks whether to report a failure that looks like a problem in
         ToolInstall. Off does not ask. Reports are still saved, and Submit-TIIssue still works.
+    .PARAMETER CatalogUpdates
+        Prompt, the initial setting, looks for a newer catalog when you type a command that the catalog
+        lacks, at most once a day, and asks before using it. Off never looks. Update-TICatalog still works.
+    .PARAMETER UpdateNotices
+        Weekly, the initial setting, checks once a week, in the background, whether the tools that ToolInstall
+        installed have updates. If so, one line says it when you next open PowerShell. Off never checks.
+        Nothing is updated without you. Get-TIUpdate and Update-Tool work either way.
     .PARAMETER Reset
         Goes back to the initial settings first, and then applies any others that you give.
     .PARAMETER WhatIf
@@ -88,7 +95,8 @@ function Set-TIConfig {
     .EXAMPLE
         Set-TIConfig -Resolvers Shipped, Learned
 
-        Uses only the catalogs on this PC, and never searches online for an unknown command.
+        Never searches package indexes or asks a language model about an unknown command. Add
+        -CatalogUpdates Off to stop looking for a newer catalog too.
     .EXAMPLE
         Set-TIConfig -Unattended $true -UnattendedAllowList jq, rg
 
@@ -126,14 +134,17 @@ function Set-TIConfig {
         [ValidateSet('Prompt', 'Skip')][string]$Setup,
         [bool]$SetupHints,
         [ValidateSet('Prompt', 'Off')][string]$IssueReports,
+        [ValidateSet('Prompt', 'Off')][string]$CatalogUpdates,
+        [ValidateSet('Weekly', 'Off')][string]$UpdateNotices,
         [switch]$Reset
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     if ($PSBoundParameters.ContainsKey('AutoConsentDelaySeconds') -and $AutoConsentDelaySeconds -le 0) {
-        throw [System.ArgumentOutOfRangeException]::new('AutoConsentDelaySeconds', 'AutoConsentDelaySeconds must be greater than 0. Zero is rejected.')
+        throw (New-TIError -Goal 'Changing the settings of ToolInstall' -Problem "-AutoConsentDelaySeconds is $AutoConsentDelaySeconds. It must be 1 or more, so that there is time to stop an install." -NextSteps 'Give a number of seconds, for example: Set-TIConfig -AutoConsentDelaySeconds 10', 'To install without waiting, use Install-Tool' -ErrorId OutOfRange -Category InvalidArgument -TargetObject $AutoConsentDelaySeconds -ExceptionType ([System.ArgumentOutOfRangeException]))
     }
     if ($PSBoundParameters.ContainsKey('MaxDepth') -and $MaxDepth -lt 1) {
-        throw [System.ArgumentOutOfRangeException]::new('MaxDepth', 'MaxDepth must be at least 1.')
+        throw (New-TIError -Goal 'Changing the settings of ToolInstall' -Problem "-MaxDepth is $MaxDepth. It must be 1 or more." -NextSteps 'Give a number, for example the initial value: Set-TIConfig -MaxDepth 5' -ErrorId OutOfRange -Category InvalidArgument -TargetObject $MaxDepth -ExceptionType ([System.ArgumentOutOfRangeException]))
     }
 
     $cfg = if ($Reset) { Get-TIDefaultConfig } else { Get-TIUserConfigRaw }
@@ -153,6 +164,8 @@ function Set-TIConfig {
     if ($PSBoundParameters.ContainsKey('Setup'))                   { $cfg['Setup']                   = $Setup }
     if ($PSBoundParameters.ContainsKey('SetupHints'))              { $cfg['SetupHints']              = $SetupHints }
     if ($PSBoundParameters.ContainsKey('IssueReports'))            { $cfg['IssueReports']            = $IssueReports }
+    if ($PSBoundParameters.ContainsKey('CatalogUpdates'))          { $cfg['CatalogUpdates']          = $CatalogUpdates }
+    if ($PSBoundParameters.ContainsKey('UpdateNotices'))           { $cfg['UpdateNotices']           = $UpdateNotices }
     if ($PSBoundParameters.ContainsKey('LlmConfig'))               { $cfg['LlmConfig']               = $LlmConfig }
 
     if ($PSBoundParameters.ContainsKey('AddNeverFault')) {
@@ -176,9 +189,9 @@ function Set-TIConfig {
     $policy = Get-TIEnterprisePolicy
     if ($null -ne $policy -and $PSBoundParameters.ContainsKey('AutoConsent')) {
         if ($policy.ContainsKey('ForbidAutoConsent') -and [bool]$policy['ForbidAutoConsent'] -and $AutoConsent -ne 'Off') {
-            Write-Warning 'ToolInstall: Enterprise policy forbids AutoConsent. Effective AutoConsent remains Off.'
+            Write-TIFallback "Machine policy ($(Get-TIPolicyPath)) forbids AutoConsent, so '$AutoConsent' has no effect" 'AutoConsent Off' -Show
         } elseif ($policy.ContainsKey('MaxAutoConsentScope') -and $policy['MaxAutoConsentScope'] -eq 'CurrentUser' -and $AutoConsent -eq 'AllUsers') {
-            Write-Warning 'ToolInstall: Enterprise policy caps AutoConsent at CurrentUser.'
+            Write-TIFallback "Machine policy ($(Get-TIPolicyPath)) limits AutoConsent, so '$AutoConsent' has no effect" 'AutoConsent CurrentUser' -Show
         }
     }
 

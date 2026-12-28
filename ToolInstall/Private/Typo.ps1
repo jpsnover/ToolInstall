@@ -81,7 +81,7 @@ function Get-TIExistingCommandNames {
                         }
                     }
                 }
-            } catch { }
+            } catch { Write-TIFallback "Could not list '$dir'" 'the commands in other folders' $_ }
         }
     }
 
@@ -90,7 +90,7 @@ function Get-TIExistingCommandNames {
         foreach ($alias in (Get-Alias -ErrorAction SilentlyContinue)) {
             $null = $names.Add($alias.Name)
         }
-    } catch { }
+    } catch { Write-TIFallback 'Could not list the aliases' 'the commands without aliases' $_ }
 
     $arr = [string[]]::new($names.Count)
     $names.CopyTo($arr)

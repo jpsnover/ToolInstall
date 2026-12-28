@@ -58,7 +58,7 @@ function Enable-TI {
     if ($SuggestOnly) {
         if ($PSVersionTable.PSVersion -lt [version]'7.4') {
             # Feedback providers do not exist here. Change nothing, and never persist a line that cannot work.
-            Write-Error 'ToolInstall: -SuggestOnly needs PowerShell 7.4 or later. Use Enable-TI without it.'
+            Write-Error -ErrorRecord (New-TIError -Goal 'Turning on suggestions' -Problem "-SuggestOnly needs PowerShell 7.4 or later. This is $($PSVersionTable.PSVersion)." -NextSteps 'Run Enable-TI without -SuggestOnly: it asks before it installs anything', 'Or get a newer PowerShell: Install-Tool powershell' -ErrorId NeedsNewerPowerShell -Category NotImplemented)
             return
         }
         if ($PSCmdlet.ShouldProcess('FeedbackProvider subsystem', 'Register ToolInstall suggest-only feedback provider')) {
@@ -67,14 +67,14 @@ function Enable-TI {
             }
             $ok = Register-TIFeedbackProvider
             if (-not $ok) {
-                Write-Warning 'ToolInstall: Could not register IFeedbackProvider in this PowerShell host.'
+                Write-TIProblem -Goal 'Turning on suggestions' -Problem "This program ($($Host.Name), PowerShell $($PSVersionTable.PSVersion)) did not accept the feedback provider." -NextSteps "See the reason in the log: Get-Content '$(Join-Path (Get-TIDataDir) 'toolinstall.log')' -Tail 20", 'Run Enable-TI without -SuggestOnly: it does not need feedback providers'
             }
         }
     } else {
         $current = $ExecutionContext.InvokeCommand.CommandNotFoundAction
         if ($script:HandlerEnabled -and -not $Force) {
             if ($null -ne $script:RegisteredHandler -and -not [object]::ReferenceEquals($current, $script:RegisteredHandler)) {
-                Write-Warning 'ToolInstall: CommandNotFoundAction was overwritten by another module. Re-registering ToolInstall handler.'
+                Write-TIFallback 'Another module has replaced the CommandNotFoundAction handler of ToolInstall' 'registering it again, which calls the other handler first' -Show
             } else {
                 if ($Persist) {
                     Add-TIProfileLine -SuggestOnly:$false
@@ -115,7 +115,7 @@ function Enable-TI {
                         $e.CommandScriptBlock = $script:CachedShimScriptBlock
                     }
                 } catch {
-                    Add-TITrace "Handler error for '$name': $($_.Exception.Message)"
+                    Write-TIFallback "Handler error for '$name'" 'the error of PowerShell itself' $_
                 }
             }
 
@@ -135,6 +135,8 @@ function Enable-TI {
             Add-TIProfileLine -SuggestOnly:$SuggestOnly
         }
     }
+
+    if (-not $WhatIfPreference) { Show-TIUpdateNotice }
 
     if ($PassThru) {
         return [pscustomobject]@{

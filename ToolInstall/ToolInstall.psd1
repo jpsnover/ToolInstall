@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolInstall.psm1'
-    ModuleVersion     = '0.3.6'
+    ModuleVersion     = '0.3.7'
     GUID              = '15c113a4-8e18-48b0-831e-a1d8fe0b9f73'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -20,6 +20,8 @@
         'Test-TIRecipe',
         'Export-TIRecipe',
         'Update-TICatalog',
+        'Get-TIUpdate',
+        'Update-Tool',
         'Get-TIHistory',
         'Get-TIFailure',
         'Submit-TIIssue',
@@ -50,6 +52,7 @@
         'Private\Compat.ps1',
         'Private\Config.ps1',
         'Private\Consent.ps1',
+        'Private\Errors.ps1',
         'Private\Handler.ps1',
         'Private\Mechanisms.ps1',
         'Private\PathManager.ps1',
@@ -59,6 +62,7 @@
         'Private\Resolvers.ps1',
         'Private\Setup.ps1',
         'Private\Typo.ps1',
+        'Private\Updates.ps1',
         'Public\Disable-TI.ps1',
         'Public\Enable-TI.ps1',
         'Public\Export-TIRecipe.ps1',
@@ -70,6 +74,7 @@
         'Public\Get-TIRecipe.ps1',
         'Public\Get-TISetup.ps1',
         'Public\Get-TISetupProfile.ps1',
+        'Public\Get-TIUpdate.ps1',
         'Public\Import-TISetupProfile.ps1',
         'Public\Install-Tool.ps1',
         'Public\Invoke-TI.ps1',
@@ -80,12 +85,13 @@
         'Public\Set-TISetupProfile.ps1',
         'Public\Submit-TIIssue.ps1',
         'Public\Test-TIRecipe.ps1',
-        'Public\Update-TICatalog.ps1'
+        'Public\Update-TICatalog.ps1',
+        'Public\Update-Tool.ps1'
     )
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolInstall', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.6: works in PowerShell 7.0 and later, not only 7.4 and later. Every command now has full help: what it does, every parameter, and examples.'
+            ReleaseNotes = '0.3.7: Get-TIUpdate and Update-Tool find and install newer versions of your tools, with a weekly notice. Update-TICatalog gets the newest catalog, and ToolInstall offers it when a tool is not in yours. Tools that do not fit your version or type of Windows say so. Every error now says what was being done, what went wrong, where, and what to do next; details are in toolinstall.log. Changed: a command that fails ends only that command, not the whole script; use -ErrorAction Stop or try to stop.'
         }
     }
 }

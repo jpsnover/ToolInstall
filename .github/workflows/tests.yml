@@ -48,7 +48,7 @@ jobs:
         run: |
           ./Scripts/Build-Module.ps1
           Import-Module ./out/ToolInstall/ToolInstall.psd1 -ErrorAction Stop
-          if (-not (Get-TIRecipe -Command git)) { throw 'The built module has no catalog.' }
+          if (-not (Get-TIRecipe -Command git)) { throw "`n  Goal:     Checking the release copy`n  Problem:  It has no recipe for git, so its catalog is missing`n  Location: tests.yml, step Build the release copy`n  Next steps:`n   1. Check that Scripts/Build-Module.ps1 copies the Catalog folder" }
 
   older:
     name: x64, PowerShell ${{ matrix.version }}
@@ -73,7 +73,7 @@ jobs:
           $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
           $zip = "$env:RUNNER_TEMP\pwsh.zip"; $dir = "$env:RUNNER_TEMP\pwsh-$env:VERSION"
           Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:VERSION/PowerShell-$env:VERSION-win-x64.zip" -OutFile $zip -UseBasicParsing
-          if ((Get-FileHash $zip).Hash -ne $env:SHA256) { throw 'The PowerShell download has the wrong hash.' }
+          if ((Get-FileHash $zip).Hash -ne $env:SHA256) { throw "`n  Goal:     Getting PowerShell $env:VERSION`n  Problem:  Expected SHA-256 $env:SHA256, got $((Get-FileHash $zip).Hash)`n  Location: tests.yml, job older`n  Next steps:`n   1. Compare with hashes.sha256 on the GitHub release page of that version" }
           Expand-Archive $zip $dir
           $env:PATH = "$dir;$env:PATH"   # the tests start child processes with pwsh
           $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')

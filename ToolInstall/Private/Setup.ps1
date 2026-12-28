@@ -20,7 +20,7 @@ function Read-TIJsonHashtable {
         $data = ConvertFrom-TIJsonHashtable -Json (Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop)
         if ($data -is [System.Collections.IDictionary]) { return $data }
     } catch {
-        Add-TITrace "Ignoring unreadable '$Path': $($_.Exception.Message)"
+        Write-TIFallback "Ignoring unreadable '$Path'" 'starting with an empty file' $_ -ShowOnce
     }
     return @{}
 }
@@ -29,7 +29,11 @@ function Write-TIJsonFile {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Data)
     $dir = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    if (-not (Test-TISafeCatalogPath -Path $Path)) { throw "Refusing to write to unsafe path '$Path'." }
+    if (-not (Test-TISafeCatalogPath -Path $Path)) {
+        throw (New-TIError -Goal "Saving '$(Split-Path -Leaf $Path)'" -Problem "'$Path' is on a network share, or other accounts can change it, so writing there is not safe." -NextSteps @(
+            "See who can change it: Get-Acl '$dir' | Format-List"
+            'Check that TOOLINSTALL_DATA_DIR, if it is set, points to a folder of your own on this PC') -ErrorId UnsafePath -Category SecurityError -TargetObject $Path)
+    }
     $tmp = "$Path.tmp.$([Guid]::NewGuid().ToString('N'))"
     [System.IO.File]::WriteAllText($tmp, ($Data | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $tmp -Destination $Path -Force
@@ -64,7 +68,7 @@ function Set-TISetupState {
     $state = Get-TISetupState
     if (-not $state.ContainsKey($ToolId) -or $state[$ToolId] -isnot [System.Collections.IDictionary]) { $state[$ToolId] = @{} }
     $state[$ToolId][$StepId] = @{ status = $Status; date = [DateTime]::UtcNow.ToString('yyyy-MM-dd') }
-    try { Write-TIJsonFile -Path (Get-TISetupStatePath) -Data $state } catch { Add-TITrace "Could not save setup state: $($_.Exception.Message)" }
+    try { Write-TIJsonFile -Path (Get-TISetupStatePath) -Data $state } catch { Write-TIFallback 'Could not save setup state' 'checking the step again next time' $_ }
 }
 
 #endregion
@@ -231,18 +235,18 @@ function Get-TIOSDisplayName {
     if ($null -ne $script:CachedOSDisplayName) { return $script:CachedOSDisplayName }
     $name = $null
     if ($IsWindows) {
-        try { $name = (Get-LocalUser -Name $env:USERNAME -ErrorAction Stop).FullName } catch { }
+        try { $name = (Get-LocalUser -Name $env:USERNAME -ErrorAction Stop).FullName } catch { Write-TIFallback 'Get-LocalUser did not give your display name' 'the next way to find it' $_ }
         if ([string]::IsNullOrWhiteSpace($name)) {
             try {
                 Add-Type -AssemblyName System.DirectoryServices.AccountManagement -ErrorAction Stop
                 $name = [System.DirectoryServices.AccountManagement.UserPrincipal]::Current.DisplayName
-            } catch { }
+            } catch { Write-TIFallback 'Windows did not give your display name' 'no suggestion for your name' $_ }
         }
     } else {
         try {
             $entry = (& getent passwd $env:USER 2>$null)
             if ($entry) { $name = ($entry -split ':')[4] -split ',' | Select-Object -First 1 }
-        } catch { }
+        } catch { Write-TIFallback 'getent did not give your display name' 'no suggestion for your name' $_ }
     }
     $script:CachedOSDisplayName = if ([string]::IsNullOrWhiteSpace($name)) { '' } else { $name.Trim() }
     return $script:CachedOSDisplayName
@@ -477,7 +481,7 @@ function Invoke-TISetupStep {
     if ($Inputs.Count -gt 0) {
         $profileData = Get-TISetupProfileData
         foreach ($in in @($Inputs)) { if (-not [string]::IsNullOrWhiteSpace($in.Value)) { $profileData[$in.ProfileKey] = $in.Value } }
-        try { Save-TISetupProfileData -Answers $profileData } catch { Add-TITrace "Could not save setup profile: $($_.Exception.Message)" }
+        try { Save-TISetupProfileData -Answers $profileData } catch { Write-TIFallback 'Could not save setup profile' 'asking for your answers again next time' $_ -Show }
     }
 
     Set-TISetupState -ToolId $Tool.id -StepId $id -Status 'done'
@@ -515,7 +519,7 @@ function Invoke-TIPlanSetup {
         $r = Invoke-TISetupStep -Tool $PlanStep.Tool -Step $item.Step -Inputs $item.Inputs -Config $Config
         $results.Add($r)
         if ($r.Result -in @('failed', 'pending')) {
-            Write-Warning "ToolInstall: setup '$($item.Description)' for $($PlanStep.ToolName) $($r.Result): $($r.Message) Run 'Invoke-TISetup -Name $($PlanStep.Command)' to try again."
+            Write-TIProblem -Goal "Setting up $($PlanStep.ToolName): $($item.Description)" -Problem "The step '$($item.Id)' is $($r.Result). $($r.Message)" -NextSteps "Run Invoke-TISetup $($PlanStep.Command) to do it now", "See every step of this tool: Get-TISetup $($PlanStep.Command)"
         }
     }
     return $results.ToArray()
@@ -581,7 +585,7 @@ function Add-TIProfileBlockLine {
     $lines = @(Get-TIProfileBlockLines)
     if ($lines -contains $Line) { return $true }
     try { return (Set-TIProfileBlock -Lines (@($lines) + $Line)) } catch {
-        Add-TITrace "Could not update profile block: $($_.Exception.Message)"
+        Write-TIFallback 'Could not update profile block' 'this window only' $_ -Show
         return $false
     }
 }
@@ -608,7 +612,7 @@ function Invoke-TISessionInitLine {
         $null = . ([scriptblock]::Create($Line))
         return $true
     } catch {
-        Add-TITrace "Shell init '$Line' failed: $($_.Exception.Message)"
+        Write-TIFallback "Shell init '$Line' failed" 'the tool without its shell setup' $_ -Show
         return $false
     } finally {
         $script:BypassHandler = $prevBypass
@@ -708,7 +712,7 @@ function Find-TIFailureStep {
     if ([string]::IsNullOrEmpty($StdErr)) { return $null }
     foreach ($s in $Steps) {
         foreach ($pat in (Get-TISetupFailurePatterns -Step $s)) {
-            try { if ($StdErr -match $pat) { return $s } } catch { if ($StdErr.Contains($pat)) { return $s } }
+            try { if ($StdErr -match $pat) { return $s } } catch { Write-TIFallback "The pattern '$pat' is not a valid regular expression" 'matching it as plain text' $_; if ($StdErr.Contains($pat)) { return $s } }
         }
     }
     return $null
@@ -773,7 +777,7 @@ function Invoke-TICapturedResume {
     $auditResult = if ($res.Result -in @('ok', 'alreadyDone')) { 'Ok' } else { 'Failed' }
     Write-TIAuditEntry -Command $cmdName -Decision "Setup:$($step.id)" -ConsentMode 'Explicit' -Result $auditResult -ErrorMessage $res.Message -DurationMs ([int]$sw.ElapsedMilliseconds)
     if ($auditResult -ne 'Ok') {
-        & $adapter.WriteLine "ToolInstall: $desc did not finish ($($res.Message))."
+        Write-TIProblem -Goal "Setting up ${cmdName}: $desc" -Problem "The step '$($step.id)' did not finish. $($res.Message)" -NextSteps "Run Invoke-TISetup $cmdName to do it now", "See what was run: Get-TIHistory -Command $cmdName -Last 1"
         return
     }
 
@@ -828,7 +832,7 @@ function New-TIHintShimScriptBlock {
             if ($null -ne $hintSp) { $hintSp.End() } else { & $hintPath @args }
             $hintCode = $global:LASTEXITCODE
             if ($hintCode -ne 0) {
-                try { Invoke-TISetupHint -CommandName $hintName } catch { Add-TITrace "Setup hint failed: $($_.Exception.Message)" }
+                try { Invoke-TISetupHint -CommandName $hintName } catch { Write-TIFallback 'Setup hint failed' 'no hint' $_ }
                 $global:LASTEXITCODE = $hintCode
             }
         }

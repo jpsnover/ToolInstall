@@ -47,17 +47,17 @@ function Submit-TIIssue {
     )
     process {
         if ((Get-TIEffectiveConfig -Refresh).IssueReportsForbidden) {
-            Write-Error 'ToolInstall: machine policy does not allow issue reports.'
+            Write-Error -ErrorRecord (New-TIError -Goal 'Reporting a failure on GitHub' -Problem "Machine policy ($(Get-TIPolicyPath)) does not allow issue reports (ForbidIssueReports)." -NextSteps 'See the policy: Get-TIConfig -IncludePolicy', 'Send the details to whoever manages this PC: Get-TIFailure' -ErrorId PolicyForbids -Category PermissionDenied)
             return
         }
         $failure = @(Read-TIFailures | Where-Object { -not $Id -or $_.id -eq $Id }) | Select-Object -First 1
         if ($null -eq $failure) {
-            Write-Error $(if ($Id) { "ToolInstall: there is no saved failure with the id '$Id'." } else { 'ToolInstall: there are no saved failures.' })
+            Write-Error -ErrorRecord (New-TIError -Goal 'Reporting a failure on GitHub' -Problem $(if ($Id) { "There is no saved failure with the id '$Id' in '$(Get-TIFailureDir)'." } else { "There are no saved failures in '$(Get-TIFailureDir)'." }) -NextSteps 'See the saved failures and their ids: Get-TIFailure', "Or write an issue yourself: https://github.com/$($script:IssueRepository)/issues" -ErrorId FailureNotFound -Category ObjectNotFound -TargetObject $Id)
             return
         }
         if (-not $PSCmdlet.ShouldProcess($script:IssueRepository, "File issue '$($failure.title)'")) { return }
         if (-not $Force -and -not (Test-TIInteractive)) {
-            Write-Error 'ToolInstall: nobody is here to approve the report. Use -Force to file it without asking.'
+            Write-Error -ErrorRecord (New-TIError -Goal "Reporting the failure '$($failure.id)' on GitHub" -Problem 'The report will be public, and nobody is here to approve it in this session.' -NextSteps "Read it first: Get-TIFailure -Id $($failure.id)", 'Then file it without a question by adding -Force' -ErrorId NobodyToAsk -Category PermissionDenied)
             return
         }
         $r = Invoke-TIIssueFlow -Failure $failure -Force:$Force -AllowDuplicate:$AllowDuplicate

@@ -183,7 +183,8 @@ A tool entry holds the commands it provides, one recipe per install mechanism, a
 | `recipes[].requires` | Tool ids that must be present first; drives recursion |
 | `recipes[].arch` | Architectures the package publishes natively; `any` for script-based tools |
 | `recipes[].scopes` | Scopes the package declares; empty means the installer decides |
-| `recipes[].minOS` | Lowest OS version or build the package declares |
+| `recipes[].minOS` | Lowest OS version or build the package declares. When it comes from the publisher's documentation instead of the winget manifest, `provenance.minOSSource` holds the address |
+| `recipes[].windowsType` | Optional. `client` or `server`, when the publisher rules out the other kind of Windows. `windowsTypeHint` says what to do instead |
 | `recipes[].path` | Where the binary lands and who persists `PATH`: `installer`, `manager`, `toolinstall` or `none` |
 | `recipes[].resume` | `false` when the tool cannot run straight after install, for example after a required restart |
 | `observations[]` | One row per verified install: platform, scope, binary architecture, tool version, location, result |
@@ -369,7 +370,9 @@ Importing the module does not hook command lookup; `Enable-TI` does, normally fr
 | `Get-TIRecipe`, `Find-TIRecipe` | Read catalog entries by command, tool id or text |
 | `Test-TIRecipe` | Install, verify and uninstall a recipe on this machine; CI uses it |
 | `Export-TIRecipe` | Emit a learned entry as a sanitized fragment for a pull request |
-| `Update-TICatalog` | Fetch a newer signed shipped catalog |
+| `Update-TICatalog` | Fetch the newest shipped catalog over HTTPS. A catalog whose `schema` is not the one the module reads is refused |
+| `Get-TIUpdate` | List tools with a newer version, as reported by winget, npm, uv and .NET |
+| `Update-Tool` | Update after one consent, verify, and re-query the package manager. `-Hold` and `-Unhold` keep a version |
 | `Get-TIHistory` | Read the audit log |
 | `Get-TIConfig`, `Set-TIConfig` | Read and write user configuration |
 | `Register-TIResolver` | Add or replace a resolver, including the LLM adapter |

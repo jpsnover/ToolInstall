@@ -61,6 +61,9 @@ function Get-TIConfig {
         MaxDepth                = $effective.MaxDepth
         NeverFault              = $effective.NeverFault
         IssueReports            = $effective.IssueReports
+        CatalogUpdates          = $effective.CatalogUpdates
+        UpdateNotices           = $effective.UpdateNotices
+        HeldTools               = $effective.HeldTools
         LlmConfig               = $effective.LlmConfig
         PolicyApplied           = $effective.PolicyApplied
     }

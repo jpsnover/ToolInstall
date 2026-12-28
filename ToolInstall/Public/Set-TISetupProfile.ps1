@@ -41,6 +41,7 @@ function Set-TISetupProfile {
         [Parameter(Mandatory, ParameterSetName = 'Remove')][string[]]$Remove,
         [Parameter(ParameterSetName = 'Set')][switch]$Replace
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     $data = if ($Replace) { @{} } else { Get-TISetupProfileData }
     if ($PSCmdlet.ParameterSetName -eq 'Remove') {
@@ -48,7 +49,7 @@ function Set-TISetupProfile {
     } else {
         foreach ($k in $Value.Keys) {
             if ($k -match '(?i)token|secret|password|passwd|apikey|api_key') {
-                throw "Refusing to store '$k': the setup profile holds no secrets. Sign in through the tool itself."
+                throw (New-TIError -Goal "Saving the setup answer '$k'" -Problem "The name '$k' looks like a secret, and the setup profile holds no secrets: it is a plain text file." -NextSteps 'Sign in through the tool itself, for example: gh auth login', 'If it is not a secret, use another name' -ErrorId SecretRefused -Category SecurityError -TargetObject $k)
             }
             if ([string]::IsNullOrWhiteSpace([string]$Value[$k])) { $data.Remove($k) } else { $data[$k] = [string]$Value[$k] }
         }

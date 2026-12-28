@@ -28,9 +28,11 @@ function Import-TISetupProfile {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory, Position = 0)][string]$Path, [switch]$Replace)
-    $doc = ConvertFrom-TIJsonHashtable -Json (Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop)
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    try { $doc = ConvertFrom-TIJsonHashtable -Json (Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop) }
+    catch { throw (New-TIError -Goal "Importing setup answers from '$Path'" -Problem "The file could not be read as JSON. $(Get-TIErrorProblem $_)" -NextSteps "Check that it exists: Test-Path '$Path'", 'Make a new file on the other PC: Export-TISetupProfile' -ErrorRecord $_ -ErrorId ProfileUnreadable -Category ReadError -TargetObject $Path) }
     if ($doc.kind -ne 'ToolInstallSetupProfile' -or $doc.answers -isnot [System.Collections.IDictionary]) {
-        throw "'$Path' is not a ToolInstall setup profile."
+        throw (New-TIError -Goal "Importing setup answers from '$Path'" -Problem "The file is JSON, but not a setup profile: its kind is '$($doc.kind)', not 'ToolInstallSetupProfile', or it has no answers." -NextSteps 'Make the file on the other PC with Export-TISetupProfile', "Check that you named the right file: Get-Content '$Path'" -ErrorId NotAProfile -Category InvalidData -TargetObject $Path)
     }
     if ($PSCmdlet.ShouldProcess((Get-TISetupProfilePath), "Import setup profile from '$Path'")) {
         Set-TISetupProfile -Value ([hashtable]$doc.answers) -Replace:$Replace -Confirm:$false

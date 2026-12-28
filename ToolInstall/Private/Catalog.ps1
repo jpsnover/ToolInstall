@@ -89,7 +89,7 @@ function Test-TISafeCatalogPath {
 
     # Reject UNC / network shares
     if ($Path.StartsWith('\\') -or $Path.StartsWith('//')) {
-        Add-TITrace "Refused learned catalog on network share: $Path"
+        Write-TIFallback "'$Path' is on a network share, where others may change it" 'nothing from that file' -ShowOnce
         return $false
     }
 
@@ -99,8 +99,10 @@ function Test-TISafeCatalogPath {
 
     if ($IsWindows) {
         try {
-            $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
-            foreach ($ace in $acl.Access) {
+            # Through .NET: Get-Acl is missing when Windows PowerShell is started with the module path of PowerShell 7.
+            $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+            $acl = if ($PSVersionTable.PSVersion.Major -lt 6) { $item.GetAccessControl() } else { [System.IO.FileSystemAclExtensions]::GetAccessControl($item) }
+            foreach ($ace in $acl.GetAccessRules($true, $true, [System.Security.Principal.NTAccount])) {
                 if ($ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) {
                     $id = $ace.IdentityReference.Value
                     if ($id -match '^(Everyone|BUILTIN\\Users|NT AUTHORITY\\Authenticated Users)$') {
@@ -108,14 +110,14 @@ function Test-TISafeCatalogPath {
                                      [System.Security.AccessControl.FileSystemRights]::Modify -bor
                                      [System.Security.AccessControl.FileSystemRights]::FullControl
                         if (($ace.FileSystemRights -band $writeMask) -ne 0) {
-                            Add-TITrace "Refused shared/world-writable learned catalog ($id): $Path"
+                            Write-TIFallback "Other accounts ($id) can change '$Path'" 'nothing from that file' -ShowOnce
                             return $false
                         }
                     }
                 }
             }
         } catch {
-            Add-TITrace "ACL inspection skipped for '$Path': $($_.Exception.Message)"
+            Write-TIFallback "ACL inspection skipped for '$Path'" 'the file, without that check' $_
         }
     } else {
         try {
@@ -123,11 +125,11 @@ function Test-TISafeCatalogPath {
             if ($mode -and $mode.Length -ge 3) {
                 $otherBits = [int]($mode[$mode.Length - 1].ToString())
                 if (($otherBits -band 2) -ne 0) {
-                    Add-TITrace "Refused world-writable learned catalog (mode $mode): $Path"
+                    Write-TIFallback "Every account can change '$Path' (mode $mode)" 'nothing from that file' -ShowOnce
                     return $false
                 }
             }
-        } catch { }
+        } catch { Write-TIFallback "Could not read the permissions of '$Path'" 'the file, without that check' $_ }
     }
 
     return $true
@@ -139,6 +141,161 @@ function Test-TINewerCatalog {
     $va = $A.version -as [version]; $vb = $B.version -as [version]
     if ($va -and $vb) { return $va -gt $vb }
     return ([string]$A.generated -gt [string]$B.generated)
+}
+
+# The catalog format that this module reads. Raise it, here and in the catalog files, whenever a module that is
+# already installed could not use the new catalog correctly. Those modules then refuse it and ask for a module update.
+$script:CatalogSchema = 1
+
+function Get-TICatalogUri {
+    param([Parameter(Mandatory)][string]$OS)
+    return "https://raw.githubusercontent.com/jpsnover/ToolInstall/main/ToolInstall/Catalog/$($OS.ToLowerInvariant()).json"
+}
+
+function Get-TICatalogProblem {
+    # Why this module cannot use a catalog, or $null when it can. NewerFormat: only a module update helps.
+    param([AllowNull()][psobject]$Data, [Parameter(Mandatory)][string]$OS)
+    $problem = {
+        param($m, [bool]$newer = $false)
+        $steps = if ($newer) { "Run $how to update the module"; 'Open a new PowerShell window' }
+                 else { "Compare it with the catalog of the project: $(Get-TICatalogUri -OS $OS)"; 'Get that one: Update-TICatalog' }
+        [pscustomobject]@{ Message = $m; NewerFormat = $newer; NextSteps = [string[]]$steps }
+    }
+    $schema = if ($null -ne $Data) { $Data.schema -as [int] } else { $null }
+    if (-not $schema) { return (& $problem 'The file is not a ToolInstall catalog: it has no format number (schema).') }
+    if ($schema -gt $script:CatalogSchema) {
+        $how = if ($PSVersionTable.PSVersion -ge [version]'7.4') { 'Update-PSResource ToolInstall' } else { 'Update-Module ToolInstall' }
+        return (& $problem "The catalog uses format $schema, and this version of ToolInstall reads format $($script:CatalogSchema). Update the module to get it: run $how, then open a new window." $true)
+    }
+    if ($schema -lt $script:CatalogSchema) {
+        return (& $problem "The catalog uses the old format $schema, and this version of ToolInstall reads format $($script:CatalogSchema).")
+    }
+    if ($Data.os -and -not ([string]$Data.os).Equals($OS, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return (& $problem "The catalog is for '$($Data.os)', not '$OS'.")
+    }
+    $tools = @($Data.tools | Where-Object { $null -ne $_ })
+    if ($tools.Count -eq 0) { return (& $problem 'The catalog has no tools.') }
+    foreach ($t in $tools) {
+        $ok = $t.id -is [string] -and $t.id -and $t.name -and @($t.commands | Where-Object { $_ -is [string] -and $_ }).Count -gt 0 -and
+            @($t.recipes).Count -gt 0 -and @($t.recipes | Where-Object { -not $_.mechanism }).Count -eq 0
+        if (-not $ok) { return (& $problem "The catalog is damaged: the entry '$($t.id)' is incomplete.") }
+    }
+    return $null
+}
+
+function Get-TICatalogFile {
+    # Downloads a catalog and reads it. Throws when the download fails or the file is not JSON.
+    param([Parameter(Mandatory)][string]$Uri, [Parameter(Mandatory)][string]$OutFile, [int]$TimeoutSec = 60, [int]$Tries = 3)
+    if ($script:CatalogDownloadOverride) { & $script:CatalogDownloadOverride $Uri $OutFile }
+    else { Save-TIWebFile -Uri $Uri -OutFile $OutFile -TimeoutSec $TimeoutSec -Tries $Tries }
+    return (Get-Content -LiteralPath $OutFile -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop)
+}
+
+function Get-TIPendingCatalogPath {
+    param([Parameter(Mandatory)][string]$OS)
+    return (Join-Path (Get-TIDataDir) "catalog-pending-$OS.json")
+}
+
+function Set-TICatalogCheckTime {
+    # When the project's catalog may be looked at again.
+    param([Parameter(Mandatory)][string]$OS, [Parameter(Mandatory)][double]$Hours)
+    try { Write-TIJsonFile -Path (Join-Path (Get-TIDataDir) "catalog-check-$OS.json") -Data @{ next = [DateTime]::UtcNow.AddHours($Hours).ToString('o') } }
+    catch { Write-TIFallback 'Could not save the catalog check time' 'checking again for the next unknown command' $_ }
+}
+
+function Test-TICatalogCheckDue {
+    param([Parameter(Mandatory)][string]$OS)
+    $path = Join-Path (Get-TIDataDir) "catalog-check-$OS.json"
+    if (-not (Test-Path -LiteralPath $path)) { return $true }
+    try {
+        $m = [regex]::Match([System.IO.File]::ReadAllText($path), '"next"\s*:\s*"([^"]+)"')
+        $next = [DateTimeOffset]::Parse($m.Groups[1].Value, [cultureinfo]::InvariantCulture).UtcDateTime
+        # A time further away than any we write means that the clock was changed.
+        return ([DateTime]::UtcNow -ge $next -or $next -gt [DateTime]::UtcNow.AddHours(25))
+    } catch { Write-TIFallback "'$path' does not hold a valid time" 'a check for a new catalog now' $_; return $true }
+}
+
+function Install-TICatalogFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$OS)
+    $dest = Join-Path (Get-TIDataDir) "catalog-$OS.json"
+    Move-Item -LiteralPath $Path -Destination $dest -Force -ErrorAction Stop
+    $pending = Get-TIPendingCatalogPath -OS $OS
+    Remove-TITempItem $pending
+    Initialize-TICatalogIndex -OS $OS -Force
+    return $dest
+}
+
+function Find-TICatalogUpdate {
+    # Looks for a newer catalog that knows these commands or ids. The project's catalog is downloaded at most once a
+    # day (after a failure, once an hour) and kept, so that other commands can be looked up in it without the network.
+    # Nothing about the command is sent. Returns $null, or Message (something to tell the user) and Found.
+    param([Parameter(Mandatory)][string[]]$Names, [switch]$NoDownload, [scriptblock]$BeforeDownload, [psobject]$Config = (Get-TIEffectiveConfig))
+    if ($Config.CatalogUpdates -eq 'Off') { return $null }
+    $os = (Get-TIPlatformInfo).OS
+    $pending = Get-TIPendingCatalogPath -OS $os
+    $data = $null; $fresh = $false
+    try {
+        if (-not $NoDownload -and (Test-TICatalogCheckDue -OS $os)) {
+            $dir = Get-TIDataDir
+            if (-not (Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Path $dir -Force }
+            Set-TICatalogCheckTime -OS $os -Hours 1
+            if ($BeforeDownload) { & $BeforeDownload }
+            $data = Get-TICatalogFile -Uri (Get-TICatalogUri -OS $os) -OutFile $pending -TimeoutSec 10 -Tries 1
+            Set-TICatalogCheckTime -OS $os -Hours 24
+            $fresh = $true
+        } elseif ((Test-Path -LiteralPath $pending) -and (Test-TISafeCatalogPath -Path $pending)) {
+            $data = Get-Content -LiteralPath $pending -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        } else { return $null }
+
+        $problem = Get-TICatalogProblem -Data $data -OS $os
+        if ($problem -or -not (Test-TINewerCatalog -A $data -B $script:ShippedCatalogData)) {
+            Remove-TITempItem $pending
+            if ($problem) { Write-TIFallback "The newer catalog cannot be used. $($problem.Message.TrimEnd('.'))" 'the catalog that is here' }
+            if ($problem -and $problem.NewerFormat) { return [pscustomobject]@{ Version = [string]$data.version; Found = @(); Message = $problem.Message } }
+            return $null
+        }
+        $found = @(foreach ($t in $data.tools) {
+            if (@(@($t.id) + @($t.commands) + @($t.standsInFor) | Where-Object { $_ -and $_ -in $Names }).Count -gt 0) { $t }
+        })
+        $message = if ($found.Count -eq 0 -and $fresh) { "A newer catalog ($($data.version)) is available, but it does not have '$($Names -join "', '")' either. To get it, run Update-TICatalog." } else { $null }
+        return [pscustomobject]@{ Version = [string]$data.version; Found = $found; Message = $message }
+    } catch {
+        Write-TIFallback 'Catalog check failed' 'the catalog that is here' $_
+        return $null
+    }
+}
+
+function Request-TICatalogUpdate {
+    # At the prompt, for commands that the catalog lacks: offers a newer catalog that has them.
+    # Returns $true when the catalog was updated, so the caller can carry on with the command.
+    param([Parameter(Mandatory)][string[]]$Commands, [psobject]$Config = (Get-TIEffectiveConfig))
+    if ($Config.CatalogUpdates -eq 'Off' -or -not (Test-TIInteractive)) { return $false }
+    Initialize-TICatalogIndex
+    $unknown = @($Commands | Where-Object { $_ -and -not $script:CommandIndex.ContainsKey($_) })
+    if ($unknown.Count -eq 0) { return $false }
+    $adapter = Get-TIConsoleAdapter
+    # A likely typo is not worth a download, but a catalog that is already here may have the exact name.
+    $typo = @($unknown | Where-Object { $null -ne (Find-TITypoMatch -Name $_) }).Count -gt 0
+    $say = { & $adapter.WriteLine "ToolInstall: '$($unknown -join "', '")' is not in the catalog. Checking for a newer catalog..." }.GetNewClosure()
+    $update = Find-TICatalogUpdate -Names $unknown -NoDownload:$typo -BeforeDownload $say -Config $Config
+    if ($null -eq $update) { return $false }
+    if ($update.Message) { & $adapter.WriteLine "ToolInstall: $($update.Message)" }
+    # Only commands count here; an id alone would not make the command known.
+    $found = @($update.Found | Where-Object { @(@($_.commands) + @($_.standsInFor) | Where-Object { $_ -in $unknown }).Count -gt 0 })
+    if ($found.Count -eq 0) { return $false }
+
+    & $adapter.WriteLine "ToolInstall: a newer catalog has it: $(@($found | ForEach-Object { $_.name }) -join ', '). Yours is version $($script:ShippedCatalogData.version); the new one is $($update.Version)."
+    & $adapter.FlushInput
+    $answer = [string](& $adapter.ReadLine 'Update the catalog and continue?  [Y] Yes  [N] No')
+    if ($answer.Trim() -notmatch '^(?i)y(es)?$') { return $false }
+    try {
+        $os = (Get-TIPlatformInfo).OS
+        $null = Install-TICatalogFile -Path (Get-TIPendingCatalogPath -OS $os) -OS $os
+        return $true
+    } catch {
+        Write-TIProblem -Goal "Updating the catalog to version $($update.Version)" -Problem (Get-TIErrorProblem $_) -NextSteps 'Run Update-TICatalog to download it again', "Check that you can write to '$(Get-TIDataDir)'" -ErrorRecord $_
+        return $false
+    }
 }
 
 function Get-TIShippedCatalogPath {
@@ -157,11 +314,11 @@ function Get-TIShippedCatalogPath {
         try {
             $bMeta = Get-Content -LiteralPath $bundled -Raw -Encoding utf8 | ConvertFrom-Json
             $uMeta = Get-Content -LiteralPath $updated -Raw -Encoding utf8 | ConvertFrom-Json
-            if ($uMeta.schema -eq 1 -and (Test-TINewerCatalog -A $uMeta -B $bMeta)) {
+            if ($uMeta.schema -eq $script:CatalogSchema -and (Test-TINewerCatalog -A $uMeta -B $bMeta)) {
                 return $updated
             }
         } catch {
-            Add-TITrace "Ignoring invalid updated catalog cache '$updated': $($_.Exception.Message)"
+            Write-TIFallback "Ignoring invalid updated catalog cache '$updated'" 'the catalog that came with the module' $_ -ShowOnce
         }
     }
 
@@ -187,7 +344,7 @@ function Read-TICatalogFile {
         }
         return $data
     } catch {
-        Add-TITrace "Failed reading $Layer catalog '$Path': $($_.Exception.Message)"
+        Write-TIFallback "Failed reading $Layer catalog '$Path'" 'no tools from that file' $_ -ShowOnce
         return $null
     }
 }
@@ -252,7 +409,7 @@ function Initialize-TICatalogIndex {
                 }
             }
         } catch {
-            Add-TITrace "Failed reading setup declarations '$setupPath': $($_.Exception.Message)"
+            Write-TIFallback "Failed reading setup declarations '$setupPath'" 'installs without setup steps' $_ -ShowOnce
         }
     }
 
@@ -343,7 +500,8 @@ function Get-TILearnedCatalogObject {
             }
             return $obj
         } catch {
-            Add-TITrace "Creating fresh learned catalog object after parse error: $($_.Exception.Message)"
+            Copy-Item -LiteralPath $path -Destination "$path.unreadable" -Force   # the next save replaces the file
+            Write-TIFallback "Could not read what ToolInstall learned on this PC, in '$path'" "an empty list, with a copy of the file kept as '$path.unreadable'" $_ -ShowOnce
         }
     }
 
@@ -367,7 +525,9 @@ function Save-TILearnedCatalogObject {
 
     $path = Get-TILearnedCatalogPath
     if (-not (Test-TISafeCatalogPath -Path $path)) {
-        throw "Refusing to write learned catalog to unsafe path '$path'."
+        throw (New-TIError -Goal 'Saving what ToolInstall learned on this PC' -Problem "'$path' is on a network share, or other accounts can change it, so writing there is not safe." -NextSteps @(
+            "See who can change it: Get-Acl '$(Split-Path -Parent $path)' | Format-List"
+            'Check that TOOLINSTALL_DATA_DIR, if it is set, points to a folder of your own on this PC') -ErrorId UnsafePath -Category SecurityError -TargetObject $path)
     }
 
     $CatalogObject.generated = [DateTime]::UtcNow.ToString('yyyy-MM-dd')

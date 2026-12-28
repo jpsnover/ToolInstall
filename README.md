@@ -53,6 +53,16 @@ prompts need a console window, not the ISE.
 
 To update, run `Update-PSResource ToolInstall` in PowerShell 7 or `Update-Module ToolInstall` in 5.1 and before 7.4, then open a new window.
 
+### Keeping the catalog up to date
+
+New tools are added to the catalog between module releases. When you type a command that your catalog lacks, ToolInstall
+looks for a newer one here on GitHub, at most once a day. If that has the command, it offers to update and carries on with
+the install. Nothing about your command is sent. `Update-TICatalog` gets the newest catalog at any time.
+
+Each catalog has a format number (`schema`). If the format changes, older modules refuse the new catalog and ask you to
+update the module. To stop the check, use `Set-TIConfig -CatalogUpdates Off`; machine policy `ForbidCatalogUpdates` blocks
+updates completely.
+
 ### PCs without winget
 
 Most recipes use winget, and some PCs lack it; Windows Sandbox is one. In an administrator session ToolInstall adds
@@ -80,6 +90,22 @@ Install-Tool powershell -Scope AllUsers -WhatIf # see what would happen
 
 [CATALOG.md](ToolInstall/CATALOG.md) lists every tool with its id and commands. A command name works in place of an id when only one tool
 provides it. If one tool fails, the rest are still installed. Windows may still ask for elevation.
+
+## Update your tools
+
+```powershell
+Get-TIUpdate               # which tools have a newer version
+Update-Tool                # show the updates, ask once, install them
+Update-Tool jq, gh         # only these, whoever installed them
+Update-Tool -Hold node     # keep Node.js at its version; -Unhold ends that
+```
+
+Both cover the tools that ToolInstall installed. Add `-All` for every catalog tool on the PC. The updates come from the
+package managers: winget, npm, uv and .NET. After each update ToolInstall runs the tool's check again, and it says so if
+the version did not change. Major version changes are marked, because they are the most likely to break something.
+
+Once a week, `Enable-TI` checks in the background and the next window shows one line if there are updates. Nothing is
+updated without you. To stop the check, use `Set-TIConfig -UpdateNotices Off`, or machine policy `ForbidUpdateNotices`.
 
 ## How it works
 
@@ -130,7 +156,14 @@ removed, but check the text: a log can hold things no filter knows about.
 
 The catalog has its own `version` (`yyyy.M.d`, plus `.n` for more than one a day), because it can update without the
 module. Raise it with every data change: clients use it to pick the newer file, and to retry recipes that failed
-with an older one.
+with an older one. **A catalog change reaches users as soon as it is on `main`.** If modules already in use could not read
+it correctly, raise `schema` too, and publish a new module; a test fails if the catalog holds something they do not know.
+
+Every error says what was being done, what went wrong, where, and what to do next. ToolInstall tries temporary
+failures again by itself. When it uses a fallback, it writes that, with the reason, to `toolinstall.log` in its data
+folder (`%LOCALAPPDATA%\ToolInstall`, or `TOOLINSTALL_DATA_DIR` if you set it). Secrets are removed from both.
+
+PowerShell 7 puts an error that comes from a script on one line. To see it laid out, run `Get-Error`.
 
 ## Safety
 
@@ -156,7 +189,9 @@ Every command has full help with examples, for instance `Get-Help Find-TIRecipe 
 | `Get-TIRecipe`, `Find-TIRecipe` | Read catalog entries |
 | `Test-TIRecipe` | Install, verify and uninstall a recipe on this machine |
 | `Export-TIRecipe` | Emit a learned entry as a sanitized fragment for a pull request |
-| `Update-TICatalog` | Fetch a newer shipped catalog |
+| `Update-TICatalog` | Get the newest catalog from this project, without updating the module |
+| `Get-TIUpdate` | List installed tools that have a newer version |
+| `Update-Tool` | Update tools after asking once, or keep them at a version with `-Hold` |
 | `Get-TIHistory` | Read the audit log |
 | `Get-TIFailure`, `Submit-TIIssue` | List saved failure reports, and file one as a GitHub issue |
 | `Get-TIConfig`, `Set-TIConfig` | Read and write configuration |
@@ -173,5 +208,6 @@ Every command has full help with examples, for instance `Get-Help Find-TIRecipe 
 - `Tests/`: Pester suite; run `Tests/Invoke-Tests.ps1` in both `pwsh` and `powershell` (needs Pester 5)
 - `Scripts/Test-Catalog.ps1`: installs, checks and uninstalls catalog tools for real; only for GitHub Actions or a throwaway machine
 - `.github/workflows/`: `tests.yml` runs the suite on x64 and ARM64 for every push; `catalog.yml` installs the catalog every Monday, or the tools you name
+- `CLAUDE.md`: the rules for error messages. `Scripts/Test-ErrorMessages.ps1` checks them in the tests and before every build
 - `Scripts/Build-Module.ps1`: builds the release copy in `out/ToolInstall`, with every script inlined into one `.psm1` for faster import. Publish from there:
   `Publish-PSResource -Path .\out\ToolInstall -Repository PSGallery -ApiKey ...`

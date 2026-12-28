@@ -11,6 +11,7 @@ function Get-TIConsoleAdapter {
             try {
                 if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
             } catch {
+                Write-TIFallback 'Could not tell whether the console is redirected' 'a session where nobody can answer' $_
                 return $false
             }
             $cmdArgs = [Environment]::GetCommandLineArgs()
@@ -25,6 +26,7 @@ function Get-TIConsoleAdapter {
                 $null = [Console]::KeyAvailable
                 return $true
             } catch {
+                Write-TIFallback 'This console cannot report key presses' 'a prompt without a countdown' $_
                 return $false
             }
         }
@@ -33,10 +35,10 @@ function Get-TIConsoleAdapter {
                 while ([Console]::KeyAvailable) {
                     $null = [Console]::ReadKey($true)
                 }
-            } catch { }
+            } catch { Write-TIFallback 'Could not clear the waiting key presses' 'the keys as they are' $_ }
         }
         KeyAvailable = {
-            try { return [Console]::KeyAvailable } catch { return $false }
+            try { return [Console]::KeyAvailable } catch { Write-TIFallback 'Could not look for a key press' 'no key' $_; return $false }
         }
         ReadKey = {
             return [Console]::ReadKey($true)
@@ -61,6 +63,7 @@ function Test-TIInteractive {
     try {
         return [bool](& $adapter.IsInteractive)
     } catch {
+        Write-TIFallback 'Could not tell whether someone can answer' 'a session where nobody can answer' $_
         return $false
     }
 }
@@ -210,7 +213,7 @@ function Test-TIAutoConsentEligible {
 
     $adapter = Get-TIConsoleAdapter
     $canPoll = $false
-    try { $canPoll = [bool](& $adapter.CanPollKey) } catch { $canPoll = $false }
+    try { $canPoll = [bool](& $adapter.CanPollKey) } catch { Write-TIFallback 'Could not tell whether this console reports key presses' 'a prompt without a countdown' $_; $canPoll = $false }
     if (-not $canPoll) {
         return $false
     }

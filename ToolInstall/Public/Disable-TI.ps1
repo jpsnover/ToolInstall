@@ -39,7 +39,7 @@ function Disable-TI {
         if ($PSCmdlet.ShouldProcess('$ExecutionContext.InvokeCommand.CommandNotFoundAction', 'Restore previous command-not-found handler')) {
             $current = $ExecutionContext.InvokeCommand.CommandNotFoundAction
             if ($null -ne $script:RegisteredHandler -and -not [object]::ReferenceEquals($current, $script:RegisteredHandler)) {
-                Write-Warning 'ToolInstall: CommandNotFoundAction was overwritten by another module; leaving current handler intact.'
+                Write-TIFallback 'Another module has replaced the CommandNotFoundAction handler of ToolInstall' 'leaving the other handler in place' -Show
             } else {
                 $ExecutionContext.InvokeCommand.CommandNotFoundAction = $script:PreviousCommandNotFoundAction
             }

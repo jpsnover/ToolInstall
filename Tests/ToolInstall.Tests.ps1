@@ -10,10 +10,13 @@ BeforeAll {
     $env:TOOLINSTALL_POLICY_PATH = Join-Path $env:TOOLINSTALL_DATA_DIR 'no-policy.json'
     New-Item -ItemType Directory -Path $env:TOOLINSTALL_DATA_DIR -Force | Out-Null
     Import-Module $ModulePath -Force
-    # No test may search GitHub, sign in or open a browser.
+    # No test may search GitHub, sign in, open a browser or download the catalog.
     function Block-TIIssueTraffic {
         InModuleScope ToolInstall {
             $script:IssueSearchOverride = { $null }; $script:GhSignedInOverride = $false; $script:OpenUrlOverride = { throw 'a test opened a browser' }
+            $script:CatalogDownloadOverride = { throw 'a test downloaded the catalog' }
+            $script:UpdateCheckOverride = { throw 'a test started a background check' }
+            $script:RetryDelayMs = 0
         }
     }
     Block-TIIssueTraffic
@@ -101,7 +104,8 @@ Describe 'Module surface' {
             'Find-TIRecipe', 'Test-TIRecipe', 'Export-TIRecipe', 'Update-TICatalog',
             'Get-TIHistory', 'Get-TIConfig', 'Set-TIConfig', 'Register-TIResolver',
             'Get-TISetup', 'Invoke-TISetup', 'Get-TISetupProfile', 'Set-TISetupProfile',
-            'Export-TISetupProfile', 'Import-TISetupProfile', 'Install-Tool', 'Get-TIFailure', 'Submit-TIIssue'
+            'Export-TISetupProfile', 'Import-TISetupProfile', 'Install-Tool', 'Get-TIFailure', 'Submit-TIIssue',
+            'Get-TIUpdate', 'Update-Tool'
         (Get-Command -Module ToolInstall).Name | Sort-Object | Should -Be ($expected | Sort-Object)
     }
     It 'does not hook CommandNotFoundAction on import' {
@@ -190,6 +194,567 @@ Describe 'Google, Microsoft and AWS command-line tools' {
         $t.Count | Should -Be 1
         $t[0].recipes[0].mechanism | Should -Be $Mech
         $t[0].recipes[0].package | Should -Be $Pkg
+    }
+}
+
+Describe 'Error messages' {
+    # The rules are in CLAUDE.md. If the first test fails, fix the messages that it names; do not change the check.
+    BeforeAll { $script:checker = Join-Path $RepoRoot 'Scripts/Test-ErrorMessages.ps1' }
+
+    It 'follow the rules everywhere' {
+        @(& $checker | ForEach-Object { "$($_.File):$($_.Line) $($_.Rule)" }) -join "`n" | Should -BeNullOrEmpty
+    }
+    It 'are checked for: <Name>' -ForEach @(
+        @{ Name = 'a bare throw'; Code = "throw 'something broke'" }
+        @{ Name = 'a bare exception'; Code = "throw [System.Exception]::new('x')" }
+        @{ Name = 'Write-Error with text'; Code = "Write-Error 'x'" }
+        @{ Name = 'Write-Warning'; Code = "Write-Warning 'x'" }
+        @{ Name = 'an empty catch'; Code = 'try { Get-Date } catch { }' }
+        @{ Name = 'a catch with only a comment'; Code = "try { Get-Date } catch {`n # never mind`n}" }
+        @{ Name = 'a catch that hides the error'; Code = 'try { Get-Date } catch { return $null }' }
+        @{ Name = 'an empty catch inside a script text'; Code = "`$x = 'try { 1 } catch { }'" }
+        @{ Name = 'a bare terminating error'; Code = '$PSCmdlet.ThrowTerminatingError($_)' }
+        @{ Name = 'a new terminating error in a catch'; Code = 'try { Get-Date } catch { $PSCmdlet.ThrowTerminatingError($other) }' }
+        @{ Name = 'a missing part'; Code = "throw (New-TIError -Goal 'Loading x' -Problem 'No file y')" }
+        @{ Name = 'a vague next step'; Code = "throw (New-TIError -Goal 'Loading x' -Problem 'No file y' -NextSteps 'Try again.')" }
+        @{ Name = 'contact support'; Code = "Write-TIProblem -Goal 'Loading x' -Problem 'No file y' -NextSteps 'Run z', 'Contact support'" }
+        @{ Name = 'a change that hides its errors'; Code = 'Remove-Item x -ErrorAction SilentlyContinue' }
+    ) {
+        $file = Join-Path $TestDrive 'bad.ps1'
+        Set-Content -LiteralPath $file -Value $Code
+        @(& $checker -Path $file).Count | Should -BeGreaterThan 0
+    }
+    It 'accepts code that follows the rules' {
+        $file = Join-Path $TestDrive 'good.ps1'
+        Set-Content -LiteralPath $file -Value 'try { Get-Date } catch { throw }', 'trap { $PSCmdlet.ThrowTerminatingError($_) }', 'try { Get-Date } catch { Write-TIFallback "a" "b" $_ }',
+            'throw (New-TIError -Goal "Loading x" -Problem "No file y" -NextSteps "Run z" -ErrorRecord $_)', 'Get-Command x -ErrorAction SilentlyContinue'
+        & $checker -Path $file | Should -BeNullOrEmpty
+    }
+    It 'have the four parts, name the function and file, and keep the first error' {
+        $err = $null
+        try { Update-TICatalog -SourceUri (Join-Path $TestDrive 'no-such.json') } catch { $err = $_ }
+        $err.Exception.Message | Should -Match '(?s)^\s+Goal:     Updating the windows catalog.*\n  Problem:  There is no file .*no-such\.json.*\n  Location: Update-TICatalog \(Public/Update-TICatalog\.ps1, line \d+\)\r?\n  Next steps:\r?\n   1\. \S'
+        $err.FullyQualifiedErrorId | Should -Match '^SourceNotFound'
+
+        Set-Content -LiteralPath (Join-Path $TestDrive 'bad.json') -Value '{ not json'
+        try { Update-TICatalog -SourceUri (Join-Path $TestDrive 'bad.json') } catch { $err = $_ }
+        $err.Exception.InnerException | Should -Not -BeNullOrEmpty
+        $err.Exception.Data['OriginalStackTrace'] | Should -Match 'Update-TICatalog'
+    }
+    It 'keep their layout in the default view at the prompt' {
+        # Without a script file, as at the prompt. PowerShell 7 joins the lines of an error that comes from a file.
+        foreach ($line in 'Update-TICatalog -SourceUri .\no-such.json', 'Install-Tool no-such-one', 'no-such-cmd-xyz') {
+            $text = "`$env:TOOLINSTALL_DATA_DIR = '$env:TOOLINSTALL_DATA_DIR'; Import-Module '$ModulePath'; `$null = Set-TIConfig -CatalogUpdates Off; Enable-TI; try { $line } catch { `$_ | Out-String }; if (`$Error) { `$Error[0] | Out-String }"
+            $out = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $text 2>&1 | Out-String) -replace "$([char]27)\[[0-9;]*m"
+            $out | Should -Match '(?m)^  Goal: .*\n  Problem: ' -Because $line
+            $out | Should -Match '(?m)^  Next steps:\s*\n   1\. ' -Because $line
+        }
+    }
+    It 'name the right file in the published single-file module' {
+        $dir = Join-Path $TestDrive 'built'
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        $body = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'ToolInstall/Private/Errors.ps1'))
+        $file = Join-Path $dir 'ToolInstall.psm1'
+        [System.IO.File]::WriteAllText($file, "#region Private\Errors.ps1`n$body`n#endregion Private\Errors.ps1`n#region Public\Get-Demo.ps1`nfunction Get-Demo {`n    throw (New-TIError -Goal 'g' -Problem 'p' -NextSteps 's')`n}`n#endregion Public\Get-Demo.ps1`n")
+        $made = & { . ([scriptblock]::Create("Import-Module '$file' -Prefix Built -DisableNameChecking")); try { Get-BuiltDemo } catch { $_.Exception.Message } }
+        Remove-Module ToolInstall -Force -ErrorAction SilentlyContinue
+        Import-Module $ModulePath -Force
+        Block-TIIssueTraffic
+        $made | Should -Match 'Location: Get-Demo \(Public/Get-Demo\.ps1, line 2\)'
+    }
+    It 'never hold a secret' {
+        InModuleScope ToolInstall {
+            $e = New-TIError -Goal 'Asking a server' -Problem 'It said no to https://me:hunter2@host.example/x?sig=abc123 with token=abcdef123456' -NextSteps 'Check Authorization: Bearer abcdef1234567890'
+            $all = "$($e.Exception.Message) $($e.Exception.Data['ToolInstallProblem']) $($e.Exception.Data['ToolInstallNextSteps'])"
+            $all | Should -Not -Match 'hunter2|abc123|abcdef'
+            $all | Should -Match '<secret>'
+        }
+    }
+    It 'do not come from the permission check, which works without Get-Acl' {
+        InModuleScope ToolInstall {
+            $file = Join-Path (Get-TIDataDir) 'acl.json'
+            [System.IO.File]::WriteAllText($file, '{}')
+            Test-TISafeCatalogPath -Path $file | Should -BeTrue
+            $null = icacls $file /grant '*S-1-1-0:(M)'
+            Test-TISafeCatalogPath -Path $file | Should -BeFalse
+            Get-Content -LiteralPath (Join-Path (Get-TIDataDir) 'toolinstall.log') -Raw | Should -Not -Match 'ACL inspection skipped'
+        }
+    }
+    It 'log each fallback once, with the reason and the stack trace' {
+        InModuleScope ToolInstall {
+            $log = Join-Path (Get-TIDataDir) 'toolinstall.log'
+            $path = Join-Path (Get-TIDataDir) 'broken-settings.json'
+            [System.IO.File]::WriteAllText($path, '{ "a": ')
+            foreach ($n in 1, 2) { $null = Read-TIJsonHashtable -Path $path -WarningAction SilentlyContinue 3>$null }
+            $found = @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'broken-settings' -and $_ -match ' WARN ' })
+            $found.Count | Should -Be 1
+            $found[0] | Should -Match 'Read-TIJsonHashtable \(Private/Setup\.ps1, line \d+\): .*Using instead: .*Cause: '
+            (Get-Content -LiteralPath $log -Raw) | Should -Match '(?m)^    at Read-TIJsonHashtable'
+        }
+    }
+    It 'come only after a temporary failure was tried again' {
+        InModuleScope ToolInstall {
+            $script:tries = 0
+            Invoke-TIWithRetry 'A test request' { $script:tries++; if ($script:tries -lt 3) { throw [System.TimeoutException]::new('slow') }; 'ok' } | Should -Be 'ok'
+            $script:tries | Should -Be 3
+            $script:tries = 0
+            { Invoke-TIWithRetry 'Another request' { $script:tries++; throw [System.UnauthorizedAccessException]::new('no') } } | Should -Throw '*no*'
+            $script:tries | Should -Be 1
+        }
+    }
+    It 'keep a copy of a learned file that cannot be read' {
+        InModuleScope ToolInstall {
+            $path = Get-TILearnedCatalogPath
+            $had = if (Test-Path -LiteralPath $path) { [System.IO.File]::ReadAllText($path) }
+            try {
+                [System.IO.File]::WriteAllText($path, 'damaged')
+                $null = Get-TILearnedCatalogObject 3>$null
+                [System.IO.File]::ReadAllText("$path.unreadable") | Should -Be 'damaged'
+            } finally {
+                Remove-Item -LiteralPath $path, "$path.unreadable" -Force -ErrorAction SilentlyContinue
+                if ($had) { [System.IO.File]::WriteAllText($path, $had) }
+            }
+        }
+    }
+    It 'summarize a list when some of it failed' {
+        Install-Tool no-such-one, no-such-two -ErrorAction SilentlyContinue -ErrorVariable e -WarningVariable w -WarningAction SilentlyContinue
+        $e.Count | Should -BeGreaterOrEqual 2
+        "$w" | Should -Match '2 of 2 were not installed: no-such-one, no-such-two'
+    }
+}
+
+Describe 'Catalog format' {
+    # Modules that are already installed read new catalogs. If this test fails, the catalog now holds something that
+    # they do not know. Raise CatalogSchema in Private/Catalog.ps1 and "schema" in the catalog files, so that they ask
+    # for a module update instead of misreading it, and then add the new names here. Adding a name without raising the
+    # number is right only when older modules can safely ignore it, as with windowsType.
+    It 'uses only what format 1 modules understand' {
+        $raw = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'ToolInstall/Catalog/windows.json'))
+        $catalog = $raw | ConvertFrom-Json
+        $catalog.schema | Should -Be 1
+        $names = { param($items) @($items | Where-Object { $null -ne $_ } | ForEach-Object { $_.PSObject.Properties.Name } | Sort-Object -Unique) }
+        $values = { param($items) @($items | Where-Object { $_ } | Sort-Object -Unique) }
+        $known = @{
+            tool     = 'category', 'commands', 'commandsSource', 'id', 'missingHint', 'name', 'notes', 'observations', 'recipes', 'standsInFor', 'verify'
+            recipe   = 'arch', 'elevation', 'installerTypes', 'mechanism', 'minOS', 'package', 'path', 'provenance', 'requires', 'resume', 'runtime', 'scopes', 'source', 'windowsType', 'windowsTypeHint'
+            path     = 'hints', 'persist'
+            verify   = 'args', 'command', 'type'
+        }
+        $tools = $catalog.tools
+        & $names $tools | ForEach-Object { $_ | Should -BeIn $known.tool }
+        & $names $tools.recipes | ForEach-Object { $_ | Should -BeIn $known.recipe }
+        & $names $tools.recipes.path | ForEach-Object { $_ | Should -BeIn $known.path }
+        & $names $tools.verify | ForEach-Object { $_ | Should -BeIn $known.verify }
+        & $values $tools.verify.type | ForEach-Object { $_ | Should -BeIn 'exists', 'run' }
+        & $values $tools.recipes.mechanism | ForEach-Object { $_ | Should -BeIn 'winget', 'npm', 'uv', 'dotnet-tool', 'preinstalled' }
+        & $values $tools.recipes.windowsType | ForEach-Object { $_ | Should -BeIn 'client', 'server' }
+        & $values $tools.recipes.path.persist | ForEach-Object { $_ | Should -BeIn 'installer', 'manager', 'none', 'toolinstall' }
+        & $values $tools.recipes.elevation | ForEach-Object { $_ | Should -BeIn 'elevatesSelf', 'elevationRequired' }
+        & $values $tools.recipes.arch | ForEach-Object { $_ | Should -BeIn 'x64', 'arm64', 'x86', 'arm', 'any', 'neutral' }
+        & $values ([regex]::Matches($raw, '\{\w+\}') | ForEach-Object { $_.Value }) | ForEach-Object { $_ | Should -Be '{arch}' }
+    }
+    It 'is the format that the module reads, in every catalog file' {
+        $reads = InModuleScope ToolInstall { $script:CatalogSchema }
+        foreach ($os in 'windows', 'linux', 'macos') {
+            $data = Get-Content -LiteralPath (Join-Path $RepoRoot "ToolInstall/Catalog/$os.json") -Raw -Encoding utf8 | ConvertFrom-Json
+            $data.schema | Should -Be $reads
+            InModuleScope ToolInstall -Parameters @{ D = $data; O = $os } { Get-TICatalogProblem -Data $D -OS $O } | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Catalog updates' {
+    BeforeAll {
+        function Clear-CatalogState {
+            Get-ChildItem -LiteralPath $env:TOOLINSTALL_DATA_DIR -Filter '*.json' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like 'catalog-*' -or $_.Name -eq 'learned.json' } | Remove-Item -Force
+            InModuleScope ToolInstall { Initialize-TICatalogIndex -Force }
+        }
+        function Set-Download([scriptblock]$Download) { InModuleScope ToolInstall -Parameters @{ D = $Download } { $script:CatalogDownloadOverride = $D } }
+        # What the project offers: the shipped catalog, with a different version and one more tool.
+        function Set-ProjectCatalog([string]$Version = '2099.1.1', $Schema = 1, [switch]$WithTool, [switch]$Damaged, [string]$Command = 'tfbrandnew') {
+            $data = Get-Content -LiteralPath (Join-Path $RepoRoot 'ToolInstall/Catalog/windows.json') -Raw -Encoding utf8 | ConvertFrom-Json
+            $data.version = $Version; $data.schema = $Schema
+            $data.tools = @($data.tools | Where-Object { $_.id -in 'winget', 'jq' })
+            if ($WithTool -or $Damaged) {
+                $data.tools += [pscustomobject]@{
+                    id = 'tf-brand-new'; name = 'TF Brand New'; category = 'test'; commands = @($Command); commandsSource = 'curated'
+                    verify = @{ type = 'exists'; command = $Command }
+                    recipes = @(if (-not $Damaged) { @{ mechanism = 'winget'; package = 'Test.TfBrandNew'; source = 'winget'; requires = @(); arch = @('any'); scopes = @('CurrentUser')
+                            minOS = $null; path = @{ hints = @($bin); persist = 'installer' } } })
+                    observations = @()
+                }
+            }
+            $script:site = [pscustomobject]@{ Json = ($data | ConvertTo-Json -Depth 12); Downloads = [System.Collections.Generic.List[string]]::new() }
+            $offer = $script:site
+            Set-Download { param($Uri, $OutFile) $offer.Downloads.Add($Uri); [System.IO.File]::WriteAllText($OutFile, $offer.Json) }.GetNewClosure()
+        }
+        function Use-Console([string[]]$Answers = @(), [bool]$Interactive = $true) {
+            $script:con = New-FakeConsole -Answers $Answers -Interactive $Interactive
+            InModuleScope ToolInstall -Parameters @{ C = $con; R = $runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        }
+        function Invoke-Missing([string]$Name = 'tfbrandnew') { try { Invoke-TI -Name $Name -WarningAction SilentlyContinue } catch [System.Management.Automation.CommandNotFoundException] { } }
+        function Get-CatalogVersion { InModuleScope ToolInstall { [string]$script:ShippedCatalogData.version } }
+    }
+    BeforeEach {
+        $script:bin = Join-Path $env:TOOLINSTALL_DATA_DIR ('bin-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $target = $bin
+        $script:runner = {
+            $null = New-Item -ItemType Directory -Path $target -Force
+            Set-Content -LiteralPath (Join-Path $target 'tfbrandnew.cmd') -Value '@echo brand new'
+            [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = ''; Elevated = $false }
+        }.GetNewClosure()
+        $null = Set-TIConfig -Reset -Confirm:$false
+        Clear-CatalogState
+        $script:own = Get-CatalogVersion
+    }
+    AfterAll {
+        $null = Set-TIConfig -Reset -Confirm:$false
+        Clear-CatalogState
+        InModuleScope ToolInstall { $script:ConsoleAdapter = $null; $script:ProcessRunnerOverride = $null }
+        Block-TIIssueTraffic
+    }
+
+    It 'offers a newer catalog that has the command, and then carries on with the install' {
+        Set-ProjectCatalog -WithTool
+        Use-Console -Answers 'y', 'y'
+        $r = Invoke-Missing
+        $con.State.Prompts[0] | Should -BeLike 'Update the catalog and continue?*'
+        ($con.State.Output -join "`n") | Should -Match 'a newer catalog has it: TF Brand New'
+        $r.ToolId | Should -Be 'tf-brand-new'
+        Get-CatalogVersion | Should -Be '2099.1.1'
+        $site.Downloads.Count | Should -Be 1
+    }
+    It 'changes nothing when the answer is no' {
+        Set-ProjectCatalog -WithTool
+        Use-Console -Answers 'n', 'n'
+        Invoke-Missing | Should -BeNullOrEmpty
+        Get-CatalogVersion | Should -Be $own
+        Get-TIRecipe tfbrandnew | Should -BeNullOrEmpty
+    }
+    It 'does not ask when the newer catalog lacks the command too, and downloads only once a day' {
+        Set-ProjectCatalog
+        Use-Console -Answers 'n', 'n'
+        Invoke-Missing
+        @($con.State.Prompts | Where-Object { $_ -like 'Update the catalog*' }).Count | Should -Be 0
+        ($con.State.Output -join "`n") | Should -Match "does not have 'tfbrandnew' either. To get it, run Update-TICatalog"
+        Use-Console -Answers 'n'
+        Invoke-Missing 'tfsomethingelse'
+        $site.Downloads.Count | Should -Be 1
+        ($con.State.Output -join "`n") | Should -Not -Match 'newer catalog'
+    }
+    It 'says nothing when the catalog is already the newest' {
+        Set-ProjectCatalog -Version $own -WithTool
+        Use-Console -Answers 'n'
+        Invoke-Missing
+        ($con.State.Output -join "`n") | Should -Not -Match 'a newer catalog has|newer catalog \('
+    }
+    It 'asks for a module update when the catalog has a newer format, and does not use it' {
+        Set-ProjectCatalog -Schema 2 -WithTool
+        Use-Console -Answers 'n'
+        Invoke-Missing
+        ($con.State.Output -join "`n") | Should -Match 'uses format 2, .* reads format 1\. Update the module .*Update-(PSResource|Module) ToolInstall'
+        { Update-TICatalog } | Should -Throw '*was not updated*format 2*'
+        Get-CatalogVersion | Should -Be $own
+    }
+    It 'does not download for a likely typo, in a session with nobody there, or when turned off' {
+        Set-ProjectCatalog -WithTool
+        InModuleScope ToolInstall { Mock Find-TITypoMatch { [pscustomobject]@{ Input = $Name; Suggestion = 'git' } } -ParameterFilter { $Name -eq 'gti' } }
+        Use-Console; Invoke-Missing 'gti'
+        Use-Console -Interactive $false; Invoke-Missing
+        $null = Set-TIConfig -CatalogUpdates Off -Confirm:$false
+        Use-Console -Answers 'n'; Invoke-Missing
+        (Get-TIConfig).CatalogUpdates | Should -Be 'Off'
+        $site.Downloads.Count | Should -Be 0
+    }
+    It 'obeys machine policy, for the command too' {
+        $old = $env:TOOLINSTALL_POLICY_PATH
+        $env:TOOLINSTALL_POLICY_PATH = Join-Path $TestDrive 'no-updates.json'
+        try {
+            '{"ForbidCatalogUpdates":true}' | Set-Content -LiteralPath $env:TOOLINSTALL_POLICY_PATH
+            Set-ProjectCatalog -WithTool
+            Use-Console -Answers 'n'; Invoke-Missing
+            { Update-TICatalog } | Should -Throw '*policy*'
+            $site.Downloads.Count | Should -Be 0
+        } finally { $env:TOOLINSTALL_POLICY_PATH = $old; $null = InModuleScope ToolInstall { Get-TIEffectiveConfig -Refresh } }
+    }
+    It 'carries on when the download fails, and does not try again at once' {
+        $tries = [System.Collections.Generic.List[int]]::new()
+        Set-Download { $tries.Add(1); throw 'offline' }.GetNewClosure()
+        Use-Console -Answers 'n', 'n'
+        Invoke-Missing; Invoke-Missing
+        $tries.Count | Should -Be 1
+        @($con.State.Prompts | Where-Object { $_ -match 'Search for an installer' }).Count | Should -Be 2
+    }
+    It 'updates from the project by default, and only to something newer' {
+        Set-ProjectCatalog -WithTool
+        $r = Update-TICatalog
+        $r.Updated | Should -BeTrue
+        $r.Version | Should -Be '2099.1.1'
+        $r.PreviousVersion | Should -Be $own
+        $site.Downloads[0] | Should -Be 'https://raw.githubusercontent.com/jpsnover/ToolInstall/main/ToolInstall/Catalog/windows.json'
+        (Get-TIRecipe tfbrandnew).id | Should -Be 'tf-brand-new'
+        Set-ProjectCatalog -Version '2020.1.1'
+        $r = Update-TICatalog
+        $r.Updated | Should -BeFalse
+        $r.Version | Should -Be '2099.1.1'
+    }
+    It 'refuses a damaged catalog and keeps the one it has' {
+        Set-ProjectCatalog -Damaged
+        { Update-TICatalog } | Should -Throw "*'tf-brand-new' is incomplete*"
+        Set-Download { param($Uri, $OutFile) [System.IO.File]::WriteAllText($OutFile, '<html>Not found</html>') }
+        { Update-TICatalog } | Should -Throw
+        Get-CatalogVersion | Should -Be $own
+    }
+    It 'goes back to its own catalog when a saved one has another format' {
+        Set-ProjectCatalog -Schema 2 -WithTool
+        [System.IO.File]::WriteAllText((Join-Path $env:TOOLINSTALL_DATA_DIR 'catalog-windows.json'), $site.Json)
+        InModuleScope ToolInstall { Initialize-TICatalogIndex -Force }
+        Get-CatalogVersion | Should -Be $own
+    }
+    It 'tells Install-Tool users to update, without a prompt' {
+        Set-ProjectCatalog -WithTool
+        Use-Console
+        Install-Tool tf-brand-new -ErrorAction SilentlyContinue -ErrorVariable err
+        "$err" | Should -Match 'A newer catalog has it\. Run Update-TICatalog'
+        $con.State.Prompts.Count | Should -Be 0
+    }
+}
+
+Describe 'Tool updates' {
+    BeforeAll {
+        # A PC with jq (winget), prettier (npm) and black (uv) recorded, and gh there but not from ToolInstall.
+        $script:pc = [pscustomobject]@{ Versions = @{}; Latest = @{}; Calls = [System.Collections.Generic.List[string]]::new(); Broken = @(); FailWith = 0; NoChange = $false }
+        $world = $pc
+        $script:updateRunner = {
+            param($FilePath, $Arguments)
+            $line = @($Arguments) -join ' '
+            $exe = [System.IO.Path]::GetFileNameWithoutExtension($FilePath)
+            $world.Calls.Add("$exe $line")
+            $say = { param($out, $code = 0, $err = '') [pscustomobject]@{ ExitCode = $code; StdOut = $out; StdErr = $err; Elevated = $false } }
+            $old = { param($m) @($world.Versions.Keys | Where-Object { $_ -like "$m|*" -and $world.Versions[$_] -ne $world.Latest[$_] } | Sort-Object) }
+            if ($exe -in $world.Broken) { return (& $say '' 1 'no network') }
+            if ($line -eq 'upgrade --accept-source-agreements') {
+                $rows = foreach ($k in (& $old 'winget')) { "Some Name 1.0   $($k.Split('|')[1])   $($world.Versions[$k])   $($world.Latest[$k])   winget" }
+                return (& $say ("Naam   Id   Versie   Beschikbaar   Bron`r`n-----------`r`n$($rows -join "`r`n")`r`nOther App   Vendor.Other   1.0   2.0   winget`r`n2 upgrades`r`n"))
+            }
+            if ($line -eq 'outdated -g --json') {
+                $h = [ordered]@{ 'someone-else' = @{ current = '1.0.0'; latest = '2.0.0' } }
+                foreach ($k in (& $old 'npm')) { $h[$k.Split('|')[1]] = @{ current = $world.Versions[$k]; wanted = $world.Versions[$k]; latest = $world.Latest[$k] } }
+                return (& $say ($h | ConvertTo-Json) 1)
+            }
+            if ($line -eq 'tool list --outdated') {
+                return (& $say (@(foreach ($k in (& $old 'uv')) { "$($k.Split('|')[1]) v$($world.Versions[$k]) [latest: $($world.Latest[$k])]`n- x" }) -join "`n"))
+            }
+            $key = @($world.Versions.Keys | Where-Object { $line -match [regex]::Escape($_.Split('|')[1]) })[0]
+            if ($key) {
+                if ($world.FailWith) { return (& $say 'Installer failed' $world.FailWith) }
+                if (-not $world.NoChange) { $world.Versions[$key] = $world.Latest[$key] }
+            }
+            & $say 'done'
+        }.GetNewClosure()
+        function Use-Pc([string[]]$Answers = @(), [bool]$Interactive = $true) {
+            $script:con = New-FakeConsole -Answers $Answers -Interactive $Interactive
+            InModuleScope ToolInstall -Parameters @{ C = $con; R = $updateRunner } {
+                $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R
+                $script:InstallPassthroughOverride = $false
+            }
+        }
+    }
+    BeforeEach {
+        $null = Set-TIConfig -Reset -Confirm:$false
+        $pc.Versions = @{ 'winget|jqlang.jq' = '1.7.1'; 'npm|prettier' = '3.0.0'; 'uv|black' = '24.1.0'; 'winget|GitHub.cli' = '2.40.0' }
+        $pc.Latest = @{ 'winget|jqlang.jq' = '1.8.1'; 'npm|prettier' = '4.0.1'; 'uv|black' = '24.1.0'; 'winget|GitHub.cli' = '2.80.0' }
+        $pc.Calls.Clear(); $pc.Broken = @(); $pc.FailWith = 0; $pc.NoChange = $false
+        $script:bin = Join-Path $TestDrive 'updates-bin'
+        $null = New-Item -ItemType Directory -Path $bin -Force
+        foreach ($c in 'jq', 'prettier', 'black', 'gh') { Set-Content -LiteralPath (Join-Path $bin "$c.cmd") -Value "@echo $c 1.0" }
+        InModuleScope ToolInstall {
+            $learned = Join-Path (Get-TIDataDir) 'learned.json'
+            if (Test-Path -LiteralPath $learned) { Remove-Item -LiteralPath $learned -Force }
+            $state = Get-TIUpdateStatePath
+            if (Test-Path -LiteralPath $state) { Remove-Item -LiteralPath $state -Force }
+            Initialize-TICatalogIndex -Force
+            foreach ($id in 'jq', 'prettier', 'black') {
+                $tool = $script:ToolIdIndex[$id]
+                $null = Add-TIObservation -Tool $tool -Recipe @($tool.recipes)[0] -Result ok -Scope CurrentUser
+            }
+        }
+        $folder = $bin
+        $here = { param($c, $t) $p = Join-Path $folder "$c.cmd"; if (Test-Path -LiteralPath $p) { $p } }.GetNewClosure()
+        InModuleScope ToolInstall -Parameters @{ H = $here } { $script:InstalledCommandOverride = $H }
+        Use-Pc
+    }
+    AfterAll {
+        InModuleScope ToolInstall {
+            $script:ConsoleAdapter = $null; $script:ProcessRunnerOverride = $null; $script:InstallPassthroughOverride = $null; $script:InstalledCommandOverride = $null
+            Remove-Item -LiteralPath (Join-Path (Get-TIDataDir) 'learned.json'), (Get-TIUpdateStatePath) -Force -ErrorAction SilentlyContinue
+            Initialize-TICatalogIndex -Force
+        }
+        $null = Set-TIConfig -Reset -Confirm:$false
+        Block-TIIssueTraffic
+    }
+
+    It 'lists updates only for what ToolInstall installed, and with -All for other catalog tools' {
+        $u = @(Get-TIUpdate)
+        $u.Id | Should -Be 'jq', 'prettier'
+        $u[0].Current | Should -Be '1.7.1'
+        $u[0].Available | Should -Be '1.8.1'
+        $u[0].Major | Should -BeFalse
+        $u[1].Note | Should -Be 'major version'
+        $all = @(Get-TIUpdate -All)
+        $all.Id | Should -Contain 'gh'
+        ($all | Where-Object Id -eq 'gh').Note | Should -Be 'not installed by ToolInstall'
+        ($all | Where-Object Id -eq 'jq').InstalledByToolInstall | Should -BeTrue
+        (Get-TIUpdate gh).Id | Should -Be 'gh'
+        $pc.Calls | Where-Object { $_ -match 'install|upgrade --id' } | Should -BeNullOrEmpty
+    }
+    It 'asks once, updates with the right package manager, and checks the version afterwards' {
+        Use-Pc -Answers 'y'
+        $r = @(Update-Tool)
+        $con.State.Prompts.Count | Should -Be 1
+        ($con.State.Output -join "`n") | Should -Match '1\.7\.1 -> 1\.8\.1'
+        $r.Id | Should -Be 'jq', 'prettier'
+        $r.Status | Should -Be 'Updated', 'Updated'
+        ($pc.Calls -join "`n") | Should -Match 'winget upgrade --id jqlang\.jq --exact --source winget --accept-package-agreements'
+        ($pc.Calls -join "`n") | Should -Match 'npm install -g prettier@latest'
+        @(Get-TIUpdate).Count | Should -Be 0
+        (Get-TIHistory -Command jq -Last 1).decision | Should -Be 'Update'
+    }
+    It 'changes nothing on no, on -WhatIf, or when nobody can answer' {
+        Use-Pc -Answers 'n'
+        Update-Tool | Should -BeNullOrEmpty
+        Update-Tool -WhatIf | Should -BeNullOrEmpty
+        Use-Pc -Interactive $false
+        { Update-Tool } | Should -Throw '*-Force*'
+        $pc.Versions['winget|jqlang.jq'] | Should -Be '1.7.1'
+        (Update-Tool jq -Force).Status | Should -Be 'Updated'
+        $pc.Versions['npm|prettier'] | Should -Be '3.0.0'
+    }
+    It 'says so when the version did not change, when an update fails, and when the tool breaks' {
+        $pc.NoChange = $true
+        $r = Update-Tool jq -Force -WarningAction SilentlyContinue
+        $r.Status | Should -Be 'Unchanged'
+        $r.Message | Should -Match 'still reports version 1\.7\.1'
+        $pc.NoChange = $false; $pc.FailWith = -1978334975
+        $r = Update-Tool jq -Force -WarningAction SilentlyContinue
+        $r.Status | Should -Be 'Failed'
+        $r.Message | Should -Match 'in use'
+        $pc.FailWith = -1978335224; $pc.Calls.Clear()
+        (Update-Tool jq -Force -WarningAction SilentlyContinue).Status | Should -Be 'Failed'
+        @($pc.Calls | Where-Object { $_ -match 'upgrade --id jqlang' }).Count | Should -Be 2
+        $pc.FailWith = 0
+        Remove-Item -LiteralPath (Join-Path $bin 'jq.cmd')
+        InModuleScope ToolInstall { Mock Find-TIBinary { $null } }
+        $r = Update-Tool jq -Force -WarningAction SilentlyContinue
+        $r.Status | Should -Be 'Failed'
+        $r.Message | Should -Match 'did not pass its check'
+        InModuleScope ToolInstall { @((Get-TILearnedCatalogObject).tools.observations | Where-Object result -eq 'failed').Count } | Should -Be 0
+    }
+    It 'warns when a package manager cannot answer, and still uses the others' {
+        $pc.Broken = @('npm')
+        $u = @(Get-TIUpdate -WarningVariable w -WarningAction SilentlyContinue)
+        $u.Id | Should -Be 'jq'
+        "$w" | Should -Match '(?s)updates with npm.*Exit code 1: no network'
+    }
+    It 'skips tools on hold until the hold ends' {
+        Update-Tool -Hold prettier, jq
+        (Get-TIConfig).HeldTools | Should -Be 'jq', 'prettier'
+        @(Get-TIUpdate | Where-Object Held).Count | Should -Be 2
+        Update-Tool jq -Force | Should -BeNullOrEmpty
+        $pc.Versions['winget|jqlang.jq'] | Should -Be '1.7.1'
+        Update-Tool -Unhold jq
+        (Update-Tool -Force).Id | Should -Be 'jq'
+        (Get-TIConfig).HeldTools | Should -Be 'prettier'
+    }
+    It 'updates only what comes down the pipeline, and nothing when that is empty' {
+        (Get-TIUpdate jq | Update-Tool -Force).Id | Should -Be 'jq'
+        Get-TIUpdate jq | Update-Tool -Force | Should -BeNullOrEmpty
+        $pc.Versions['npm|prettier'] | Should -Be '3.0.0'
+        Update-Tool no-such-tool -ErrorAction SilentlyContinue -ErrorVariable err | Should -BeNullOrEmpty
+        "$err" | Should -Match "no catalog tool with the id 'no-such-tool'"
+    }
+    It 'does not update the program that runs this window' {
+        $made = InModuleScope ToolInstall {
+            $old = $env:WT_SESSION
+            try {
+                $env:WT_SESSION = 'x'
+                Get-TIUpdateBlocker -Update ([pscustomobject]@{ Package = 'Microsoft.WindowsTerminal' })
+                $env:WT_SESSION = $null
+                [string](Get-TIUpdateBlocker -Update ([pscustomobject]@{ Package = 'Microsoft.WindowsTerminal' }))
+                [string](Get-TIUpdateBlocker -Update ([pscustomobject]@{ Package = 'Microsoft.PowerShell' }))
+            } finally { $env:WT_SESSION = $old }
+        }
+        $made[0] | Should -Match 'Windows Terminal'
+        $made[1] | Should -BeNullOrEmpty
+        [bool]$made[2] | Should -Be ($PSVersionTable.PSVersion.Major -ge 6)
+    }
+    It 'obeys machine policy' {
+        $old = $env:TOOLINSTALL_POLICY_PATH
+        $env:TOOLINSTALL_POLICY_PATH = Join-Path $TestDrive 'updates-policy.json'
+        try {
+            '{"AllowedMechanisms":["winget","npm"],"DenyCommands":["jq"],"ForbidUpdateNotices":true}' | Set-Content -LiteralPath $env:TOOLINSTALL_POLICY_PATH
+            @(Get-TIUpdate).Id | Should -Be 'prettier'
+            @($pc.Calls | Where-Object { $_ -like 'uv*' }).Count | Should -Be 0
+            (Get-TIConfig).UpdateNotices | Should -Be 'Off'
+        } finally { $env:TOOLINSTALL_POLICY_PATH = $old; $null = InModuleScope ToolInstall { Get-TIEffectiveConfig -Refresh } }
+    }
+    It 'reads .NET tools, and an npm that has no global folder' {
+        $r = InModuleScope ToolInstall {
+            Mock Get-TINuGetVersions { '1.0.0', '1.1.0', '1.2.0', '2.0.0-beta' }
+            $script:ProcessRunnerOverride = { [pscustomobject]@{ ExitCode = 0; StdOut = "Package Id   Version   Commands`r`n-----`r`nmy.tool   1.0.0   mt`r`nother   1.0.0   o`r`n"; StdErr = '' } }
+            (Get-TIManagerUpdates -Mechanism dotnet-tool -Packages 'My.Tool')['my.tool'].Available
+            $script:ProcessRunnerOverride = { [pscustomobject]@{ ExitCode = 1; StdOut = '{"error":{"code":"ENOENT","summary":"x"}}'; StdErr = 'npm error code ENOENT' } }
+            (Get-TIManagerUpdates -Mechanism npm -Packages 'prettier').Count
+        }
+        $r | Should -Be '1.2.0', 0
+    }
+    It 'checks once a week in the background, and shows the result once' {
+        InModuleScope ToolInstall {
+            Mock Test-TICommandLineSession { $false }
+            $p = (Get-TIPlatformInfo).PSObject.Copy(); $p.IsElevated = $false
+            Mock Get-TIPlatformInfo { $p }.GetNewClosure()
+            $script:started = 0
+            $script:UpdateCheckOverride = { $script:started++; Save-TIUpdateCheck }
+            Show-TIUpdateNotice
+            $script:started | Should -Be 1
+        }
+        $con.State.Output.Count | Should -Be 0
+        InModuleScope ToolInstall {
+            Mock Test-TICommandLineSession { $false }
+            Show-TIUpdateNotice; Show-TIUpdateNotice
+            $script:started | Should -Be 1
+        }
+        $con.State.Output.Count | Should -Be 1
+        $con.State.Output[0] | Should -Be 'ToolInstall: 2 tools have updates: jq, prettier. Run Get-TIUpdate to see, or Update-Tool to update.'
+    }
+    It 'starts no check when it is off, in a script, as administrator, or with nothing installed' {
+        InModuleScope ToolInstall {
+            $script:started = 0
+            $script:UpdateCheckOverride = { $script:started++ }
+            Mock Test-TICommandLineSession { $true }
+            Show-TIUpdateNotice
+            Mock Test-TICommandLineSession { $false }
+            $p = (Get-TIPlatformInfo).PSObject.Copy(); $p.IsElevated = $true
+            Mock Get-TIPlatformInfo { $p }.GetNewClosure()
+            Show-TIUpdateNotice
+            $p.IsElevated = $false
+            $null = Set-TIConfig -UpdateNotices Off -Confirm:$false
+            Show-TIUpdateNotice
+            $null = Set-TIConfig -UpdateNotices Weekly -Confirm:$false
+            Mock Get-TIRecordedInstalls { }
+            Show-TIUpdateNotice
+            $script:started | Should -Be 0
+            Test-TICommandLineSession -Arguments 'pwsh.exe', '-NoLogo' | Should -BeFalse
+        }
+    }
+    It 'tells a window for typing from one that runs a script' {
+        InModuleScope ToolInstall {
+            Test-TICommandLineSession -Arguments 'pwsh.exe' | Should -BeFalse
+            Test-TICommandLineSession -Arguments 'pwsh.exe', '-NoExit', '-Command', 'x' | Should -BeFalse
+            Test-TICommandLineSession -Arguments 'pwsh.exe', '-Command', 'x' | Should -BeTrue
+            Test-TICommandLineSession -Arguments 'powershell.exe', '-File', 'a.ps1' | Should -BeTrue
+        }
     }
 }
 
@@ -397,6 +962,59 @@ Describe 'Platform fit' {
             $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
             (Get-TIPlatformInfo -Refresh).NativeArch | Should -Be @{ AMD64 = 'x64'; ARM64 = 'arm64'; x86 = 'x86' }[$machine]
         }
+    }
+    It 'says which Windows a tool needs when this one is too old: <Command> on <Build>' -ForEach @(
+        @{ Command = 'zed'; Build = '10.0.17763.0'; Text = 'Zed needs Windows 10 version 1903 (build 18362) or later. This PC has Windows build 17763.' }
+        @{ Command = 'wxc-exec'; Build = '10.0.22631.0'; Text = 'needs Windows 11 version 24H2 (build 26100) or later. This PC has Windows build 22631.' }
+        @{ Command = 'zed'; Build = '10.0.18362.0'; Text = $null }
+        @{ Command = 'jq'; Build = '10.0.17763.0'; Text = $null }
+    ) {
+        $plan = InModuleScope ToolInstall -Parameters @{ C = $Command; B = $Build } {
+            $script:InstalledCommandOverride = { param($c, $t) if ($c -in 'winget', 'node') { $c } }
+            try {
+                $p = (Get-TIPlatformInfo).PSObject.Copy(); $p.OSVersion = $B
+                $made = New-TIPlan -Commands $C -Scope CurrentUser -Platform $p -SkipNetwork
+                if ($made.ScopeFallback) { $made = New-TIPlan -Commands $C -Scope AllUsers -Platform $p -SkipNetwork }
+                $made
+            } finally { $script:InstalledCommandOverride = $null }
+        }
+        if ($Text) {
+            $plan.CanProceed | Should -BeFalse
+            $plan.Reason | Should -BeLike "*$Text"
+            $plan.FailureNote | Should -Be $plan.Reason   # shown at the prompt too
+        } else { $plan.CanProceed | Should -BeTrue -Because $plan.Reason }
+    }
+    It 'does not offer Docker Desktop on Windows Server, and says why' {
+        $made = InModuleScope ToolInstall {
+            $script:InstalledCommandOverride = { param($c, $t) if ($c -eq 'winget') { $c } }
+            try {
+                foreach ($type in 'client', 'server', $null) {
+                    $p = (Get-TIPlatformInfo).PSObject.Copy(); $p.OSVersion = '10.0.26100.0'; $p.WindowsType = $type
+                    foreach ($cmd in 'docker', 'docker-compose') {
+                        $plan = New-TIPlan -Commands $cmd -Scope AllUsers -Platform $p -SkipNetwork
+                        if ($plan.ScopeFallback) { $plan = New-TIPlan -Commands $cmd -Scope CurrentUser -Platform $p -SkipNetwork }
+                        $ids = @(@($plan.Steps | ForEach-Object { $_.ToolId }) + @($plan.AmbiguousChoices.Values | ForEach-Object { $_ } | ForEach-Object { $_.Tool.id }))
+                        [pscustomobject]@{ Key = "$type $cmd".Trim(); Ids = $ids; Plan = $plan }
+                    }
+                }
+                $p = (Get-TIPlatformInfo).PSObject.Copy(); $p.OSVersion = '10.0.26100.0'; $p.WindowsType = 'server'
+                [pscustomobject]@{ Key = 'by id'; Ids = @(); Plan = (New-TIPlan -Commands 'docker' -ToolId 'docker-desktop' -Scope AllUsers -Platform $p -SkipNetwork) }
+            } finally { $script:InstalledCommandOverride = $null }
+        }
+        $get = { param($k) $made | Where-Object Key -eq $k }
+        foreach ($k in 'client docker-compose', 'docker-compose') { (& $get $k).Ids | Should -Contain 'docker-desktop' -Because $k }
+        $server = & $get 'server docker'
+        $server.Ids | Should -Contain 'docker-cli'
+        $server.Ids | Should -Not -Contain 'docker-desktop'
+        ($server.Plan.Warnings -join ' ') | Should -Match 'Docker Desktop does not support Windows Server\..*needs a Docker engine'
+        foreach ($k in 'server docker-compose', 'by id') {
+            (& $get $k).Plan.CanProceed | Should -BeFalse -Because $k
+            (& $get $k).Plan.FailureNote | Should -Match '^Docker Desktop does not support Windows Server\.' -Because $k
+        }
+    }
+    It 'knows whether this is Windows or Windows Server' {
+        $server = (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1
+        InModuleScope ToolInstall { (Get-TIPlatformInfo -Refresh).WindowsType } | Should -Be $(if ($server) { 'server' } else { 'client' })
     }
     It 'filters out recipes whose minOS is above this build' {
         InModuleScope ToolInstall {
@@ -678,8 +1296,10 @@ Describe 'Fault path end to end' {
 
         $again = New-FakeConsole
         InModuleScope ToolInstall -Parameters @{ C = $again } { $script:ConsoleAdapter = $C }
-        { Invoke-TI -Name tfdemo } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
-        ($again.State.Output -join "`n") | Should -Match 'failed here on .*exit code 1603'
+        $said = $null
+        try { Invoke-TI -Name tfdemo } catch [System.Management.Automation.CommandNotFoundException] { $said = $_.Exception.Message }
+        $said | Should -Match "The term 'tfdemo' is not recognized"
+        $said | Should -Match '(?s)failed here on .*exit code 1603.*Next steps:.*Install-Tool'
     }
 
     It 'treats a winget abort as success when the tool was installed and passes its check' {
@@ -737,6 +1357,15 @@ Describe 'Fault path end to end' {
         (Resolve-TI -Name tfdemo).CanProceed | Should -BeTrue
     }
 
+    It 'says that this PC may be unsuitable when winget has no installer for it (exit <Exit>)' -ForEach @(@{ Exit = -1978335216 }, @{ Exit = -1978334957 }) {
+        $none = New-FakeRunner -BinDir $bin -InstallExit $Exit
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolInstall -Parameters @{ C = $c; R = $none.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        { Invoke-TI -Name tfdemo -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
+        (Resolve-TI -Name tfdemo).CanProceed | Should -BeTrue   # winget may have one tomorrow
+        (@(Get-TIHistory) | Select-Object -Last 1).error | Should -Match 'no installer for .* newer version of Windows'
+    }
+
     It 'does not hold a stale winget checksum against the recipe, and says what happened' {
         $stale = New-FakeRunner -BinDir $bin -InstallExit -1978335215
         $c = New-FakeConsole -Answers @('y')
@@ -744,6 +1373,19 @@ Describe 'Fault path end to end' {
         { Invoke-TI -Name tfdemo -WarningVariable w -WarningAction SilentlyContinue } | Should -Throw -ExceptionType ([System.Management.Automation.CommandNotFoundException])
         (Resolve-TI -Name tfdemo).CanProceed | Should -BeTrue
         (@(Get-TIHistory) | Select-Object -Last 1).error | Should -Match 'checksum'
+    }
+
+    It 'tries a failed winget download a second time, then gives steps' {
+        $down = New-FakeRunner -BinDir $bin -InstallExit -1978335224
+        $c = New-FakeConsole -Answers @('y')
+        InModuleScope ToolInstall -Parameters @{ C = $c; R = $down.Runner } { $script:ConsoleAdapter = $C; $script:ProcessRunnerOverride = $R }
+        $w = $said = $null
+        try { Invoke-TI -Name tfdemo -WarningVariable w -WarningAction SilentlyContinue } catch [System.Management.Automation.CommandNotFoundException] { $said = $_.Exception.Message }
+        $said | Should -Match 'warning above says why'
+        @($down.Log | Where-Object { $_.Arguments -contains 'install' }).Count | Should -Be 2
+        "$w" | Should -Match '(?s)failed twice.*Test-NetConnection'
+        $c.State.Prompts.Count | Should -Be 1
+        (Resolve-TI -Name tfdemo).CanProceed | Should -BeTrue
     }
 
     It 'remembers a provider choice only when its install succeeds' {
@@ -1714,7 +2356,7 @@ Describe 'Install-Tool' {
     It 'uses the other scope with a warning, unless -Scope was given' {
         $r = Install-Tool tfone -WarningVariable w -WarningAction SilentlyContinue
         $r.Scope | Should -Be 'AllUsers'
-        "$w" | Should -Match 'does not support CurrentUser scope; using AllUsers'
+        "$w" | Should -Match 'does not support CurrentUser scope\. Using instead: AllUsers'
         $fake.Log.Clear()
         Install-Tool tftwo -Scope CurrentUser -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
         "$e" | Should -Match "Available in 'AllUsers' scope"
@@ -1723,7 +2365,7 @@ Describe 'Install-Tool' {
     It 'reports an unknown id and still installs the rest' {
         $r = @('nosuchtool', 'tfshared', 'tfdemo' | Install-Tool -ErrorAction SilentlyContinue -ErrorVariable e)
         $r.Id | Should -Be @('tfdemo')
-        "$e" | Should -Match "no catalog tool has the id 'nosuchtool'"
+        "$e" | Should -Match "no catalog tool with the id 'nosuchtool'"
         "$e" | Should -Match "'tfshared'; use one of these ids: tfone, tftwo"
     }
     It 'accepts a command name that only one tool provides' {
@@ -1746,7 +2388,8 @@ Describe 'Install-Tool' {
         }
         (Resolve-TI -Name wt -Scope CurrentUser).Reason | Should -Match 'needs winget'
         Install-Tool wt -ErrorAction SilentlyContinue -ErrorVariable e | Should -BeNullOrEmpty
-        "$e" | Should -Match "(?m)^Installing 'wt' needs winget .*`nIn an administrator PowerShell, run:`n  Install-Module .*`n  Repair-WinGetPackageManager -AllUsers`n"
+        "$e" | Should -Match "(?m)^  Problem:  Installing 'wt' needs winget .*`r?`n +In an administrator PowerShell, run:`r?`n +Install-Module .*`r?`n +Repair-WinGetPackageManager -AllUsers`r?`n"
+        "$e" | Should -Match "1\. Open PowerShell as administrator and run: Install-Tool 'wt'"
     }
     It 'adds winget without a prompt in an administrator session, then installs the tool' {
         Set-DemoLearnedCatalog -BinDir $bin -Requires winget
@@ -1843,7 +2486,7 @@ Describe 'Notepad++ in place of a missing Notepad' {
         $r = Install-Tool notepad -WarningVariable w -WarningAction SilentlyContinue
         $r.Id | Should -Be 'notepadplusplus'
         $r.Status | Should -Be 'Installed'
-        "$w" | Should -Match 'notepad is not on this machine.*Using Notepad\+\+ in its place'
+        "$w" | Should -Match 'notepad is not on this machine.*Using instead: Notepad\+\+'
         $npCon.State.Prompts.Count | Should -Be 0
         & $profileText | Should -Match 'Set-Alias -Name notepad'
     }

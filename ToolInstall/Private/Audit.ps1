@@ -32,6 +32,7 @@ function Write-TIAuditEntry {
     )
 
     $script:LastFaultError = $ErrorMessage
+    $script:LastFaultDecision = $Decision
     try {
         $dataDir = Get-TIDataDir
         if (-not (Test-Path -LiteralPath $dataDir)) {
@@ -80,7 +81,7 @@ function Write-TIAuditEntry {
         $auditPath = Get-TIAuditPath
         [System.IO.File]::AppendAllText($auditPath, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
     } catch {
-        Add-TITrace "Failed writing audit entry: $($_.Exception.Message)"
+        Write-TIFallback 'Failed writing audit entry' 'going on without a history entry' $_
     }
 }
 
@@ -91,14 +92,16 @@ function Read-TIAuditEntries {
     }
 
     $entries = [System.Collections.Generic.List[psobject]]::new()
-    foreach ($line in (Get-Content -LiteralPath $auditPath -Encoding utf8 -ErrorAction SilentlyContinue)) {
+    try { $all = @(Get-Content -LiteralPath $auditPath -Encoding utf8 -ErrorAction Stop) }
+    catch { throw (New-TIError -Goal 'Reading the history of ToolInstall' -Problem "'$auditPath' cannot be read. $(Get-TIErrorProblem $_)" -NextSteps "Check who may read it: Get-Acl '$auditPath' | Format-List", 'Close other programs that have the file open' -ErrorRecord $_ -ErrorId HistoryUnreadable -Category ReadError -TargetObject $auditPath) }
+    foreach ($line in $all) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         try {
             $obj = $line | ConvertFrom-Json -ErrorAction Stop
             $obj.PSObject.TypeNames.Insert(0, 'ToolInstall.AuditEntry')
             $entries.Add($obj)
         } catch {
-            Add-TITrace "Skipping corrupt audit line: $($_.Exception.Message)"
+            Write-TIFallback 'Skipping corrupt audit line' 'the other history entries' $_
         }
     }
     return $entries.ToArray()

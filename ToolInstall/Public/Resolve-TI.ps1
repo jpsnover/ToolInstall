@@ -49,6 +49,7 @@ function Resolve-TI {
         [switch]$SkipNetwork,
         [switch]$AllowUnknownSearch
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     $cfg = Get-TIEffectiveConfig -Refresh
     $plat = Get-TIPlatformInfo

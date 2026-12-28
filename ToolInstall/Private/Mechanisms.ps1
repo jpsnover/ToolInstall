@@ -24,6 +24,7 @@ function Test-TIWindowsSudoEnabled {
         $mode = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo' -Name Enabled -ErrorAction Stop).Enabled
         return ([int]$mode -eq 3)
     } catch {
+        Write-TIFallback 'Windows sudo is not set up here' 'the administrator prompt of Windows' $_
         return $false
     }
 }
@@ -34,7 +35,7 @@ function Test-TIProtectedPath {
     param([Parameter(Mandatory)][string]$Path)
 
     if (-not $IsWindows) { return $true }
-    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { return $false }
+    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { Write-TIFallback "'$Path' is not a valid path" 'treating it as a folder that others can change' $_; return $false }
 
     $roots = @($env:windir, $env:ProgramFiles, ${env:ProgramFiles(x86)}, ${env:ProgramW6432}) |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
@@ -69,7 +70,7 @@ function Resolve-TIElevationTarget {
                 if (Test-Path -LiteralPath $real -PathType Leaf) { return $real }
             }
         } catch {
-            Add-TITrace "Could not resolve app alias '$full': $($_.Exception.Message)"
+            Write-TIFallback "Could not resolve app alias '$full'" 'the path of the alias itself' $_
         }
     }
     return $full
@@ -93,7 +94,7 @@ $spec = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__SPEC__'))
 $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', [string]$spec.Pipe, [IO.Pipes.PipeDirection]::Out)
 $w = $null
 try { $pipe.Connect(10000); $w = [IO.StreamWriter]::new($pipe); $w.AutoFlush = $true } catch { $w = $null }
-function Send($o) { if ($null -ne $w) { try { $w.WriteLine(($o | ConvertTo-Json -Compress)) } catch { } } }
+function Send($o) { if ($null -ne $w) { try { $w.WriteLine(($o | ConvertTo-Json -Compress)) } catch { [Console]::Error.WriteLine("ToolInstall: the window that started this no longer listens. $($_.Exception.Message)") } } }
 $code = -1
 try {
     $psi = [Diagnostics.ProcessStartInfo]::new([string]$spec.FilePath)
@@ -229,7 +230,7 @@ function Invoke-TIElevatedCaptured {
 
     $hostExe = Get-TIHostPath
     if ([string]::IsNullOrWhiteSpace($hostExe) -or -not (Test-TIProtectedPath -Path $hostExe)) {
-        Add-TITrace "Elevated output capture skipped: PowerShell host '$hostExe' is not in a protected folder."
+        Write-TIFallback "'$hostExe' is in a folder that a normal user can change, so it will not run as administrator" 'running the package manager without capturing its output'
         return $null
     }
 
@@ -257,7 +258,7 @@ function Invoke-TIElevatedCaptured {
                 if ($task.Wait(250)) {
                     $line = $task.Result
                     if ($null -eq $line) { break }
-                    try { $msg = $line | ConvertFrom-Json -ErrorAction Stop } catch { $msg = $null }
+                    try { $msg = $line | ConvertFrom-Json -ErrorAction Stop } catch { Write-TIFallback 'Could not read a line from the elevated process' 'the other lines' $_; $msg = $null }
                     if ($null -ne $msg) {
                         if ($null -ne $msg.PSObject.Properties['exit']) { $exitCode = [int]$msg.exit }
                         elseif ($msg.s -eq 'o') { $null = $out.AppendLine([string]$msg.l) }
@@ -502,7 +503,7 @@ function Get-TIInstallCommandSpec {
             $cmdArgList.Add($pkg)
         }
         default {
-            throw "Unsupported install mechanism '$mech'."
+            throw (New-TIError -Goal "Installing the package '$pkg'" -Problem "The recipe uses '$mech', which this version of ToolInstall does not know." -NextSteps 'Update the module: Update-Module ToolInstall', "See the recipe: Get-TIRecipe | Where-Object { `$_.recipes.package -eq '$pkg' }" -ErrorId UnknownMechanism -Category NotImplemented -TargetObject $mech)
         }
     }
 
@@ -708,16 +709,16 @@ function Invoke-TIUrlInstall {
     )
 
     if ($ResolverSource -ne 'Shipped') {
-        throw "Security policy violation: 'url' recipes are permitted only in the reviewed shipped catalog."
+        throw (New-TIError -Goal "Installing from '$($Recipe.package)'" -Problem "The recipe downloads a file directly and comes from the '$ResolverSource' source. That is allowed only for the catalog of the project." -NextSteps 'Install the tool from its own website', "Remove the recipe from '$(Get-TILearnedCatalogPath)' if you did not add it" -ErrorId UrlNotAllowed -Category SecurityError -TargetObject $Recipe.package)
     }
     $expectedHash = if ($Recipe.PSObject.Properties['sha256']) { [string]$Recipe.sha256 } else { $null }
     if ([string]::IsNullOrWhiteSpace($expectedHash)) {
-        throw "Security policy violation: 'url' recipe '$($Recipe.package)' is missing a pinned SHA-256 hash."
+        throw (New-TIError -Goal "Installing from '$($Recipe.package)'" -Problem 'The recipe has no SHA-256 hash, so the download could not be checked.' -NextSteps 'Get the newest catalog, which may have it: Update-TICatalog', 'Install the tool from its own website' -ErrorId MissingHash -Category SecurityError -TargetObject $Recipe.package)
     }
 
     $uri = [string]$Recipe.package
     if ($uri -notmatch '^https://') {
-        throw "Security policy violation: 'url' recipe must use HTTPS."
+        throw (New-TIError -Goal "Installing from '$uri'" -Problem 'The address does not start with https://, so others could change the file on its way.' -NextSteps 'Get the newest catalog, which may have a safe address: Update-TICatalog', 'Install the tool from its own website' -ErrorId NotHttps -Category SecurityError -TargetObject $uri)
     }
 
     $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("toolinstall-url-" + [Guid]::NewGuid().ToString('N'))
@@ -727,10 +728,11 @@ function Invoke-TIUrlInstall {
         if ([string]::IsNullOrWhiteSpace($fileName)) { $fileName = 'installer.ps1' }
         $dest = Join-Path $tmpDir $fileName
 
-        Save-TIWebFile -Uri $uri -OutFile $dest
+        try { Save-TIWebFile -Uri $uri -OutFile $dest }
+        catch { throw (New-TIError -Goal "Downloading '$uri'" -Problem (Get-TIErrorProblem $_) -NextSteps "Check that this PC can reach $(([Uri]$uri).Host): Test-NetConnection $(([Uri]$uri).Host) -Port 443", 'Get the newest catalog, which may have a new address: Update-TICatalog' -ErrorRecord $_ -ErrorId DownloadFailed -Category ConnectionError -TargetObject $uri) }
         $actualHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
         if (-not $actualHash.Equals($expectedHash.Trim(), [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "SHA-256 mismatch for '$uri'. Expected '$expectedHash', got '$actualHash'."
+            throw (New-TIError -Goal "Installing from '$uri'" -Problem "The downloaded file is not the one that was reviewed. Expected SHA-256 $expectedHash, got $actualHash. Nothing was run." -NextSteps 'Get the newest catalog, which may have the new file: Update-TICatalog', 'Do not run the file by hand until its publisher explains the change' -ErrorId HashMismatch -Category SecurityError -TargetObject $uri)
         }
 
         $ext = [System.IO.Path]::GetExtension($dest).ToLowerInvariant()
@@ -743,7 +745,7 @@ function Invoke-TIUrlInstall {
             return (Invoke-TIProcess -FilePath $dest -Arguments @())
         }
     } finally {
-        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-TITempItem $tmpDir
     }
 }
 
@@ -882,5 +884,5 @@ function Test-TIInstallPassthrough {
     # interactive console and stdout is not redirected.
     if ($null -ne $script:InstallPassthroughOverride) { return [bool]$script:InstallPassthroughOverride }
     if (-not (Test-TIInteractive)) { return $false }
-    try { return (-not [Console]::IsOutputRedirected) } catch { return $false }
+    try { return (-not [Console]::IsOutputRedirected) } catch { Write-TIFallback 'Could not tell whether the output is redirected' 'the progress bar of ToolInstall' $_; return $false }
 }

@@ -60,6 +60,9 @@ function Get-TIDefaultConfig {
         Setup                   = 'Prompt'
         SetupHints              = $true
         IssueReports            = 'Prompt'
+        CatalogUpdates          = 'Prompt'
+        UpdateNotices           = 'Weekly'
+        HeldTools               = @()
         LlmConfig               = @{
             Provider     = $null
             Endpoint     = $null
@@ -81,7 +84,7 @@ function Get-TIUserConfigRaw {
                 }
             }
         } catch {
-            Add-TITrace "Failed reading user config at '$path': $($_.Exception.Message)"
+            Write-TIFallback "Failed reading user config at '$path'" 'the default settings' $_ -ShowOnce
         }
     }
     return $defaults
@@ -96,7 +99,7 @@ function Get-TIEnterprisePolicy {
         $pol = ConvertFrom-TIJsonHashtable -Json (Get-Content -LiteralPath $path -Raw -Encoding utf8 -ErrorAction Stop)
         return $pol
     } catch {
-        Add-TITrace "Failed reading enterprise policy at '$path': $($_.Exception.Message)"
+        Write-TIFallback "Failed reading enterprise policy at '$path'" 'no machine policy' $_ -ShowOnce
         return $null
     }
 }
@@ -114,6 +117,7 @@ function Get-TIEffectiveConfig {
     $allowedSources = $null
     $denyCommands = @()
     $issuesForbidden = $false
+    $catalogUpdatesForbidden = $false
 
     if ($null -ne $policy) {
         $policyApplied = $true
@@ -146,6 +150,15 @@ function Get-TIEffectiveConfig {
         if ($policy.ContainsKey('ForbidIssueReports') -and [bool]$policy['ForbidIssueReports']) {
             $issuesForbidden = $true
             $cfg['IssueReports'] = 'Off'
+        }
+
+        if ($policy.ContainsKey('ForbidCatalogUpdates') -and [bool]$policy['ForbidCatalogUpdates']) {
+            $catalogUpdatesForbidden = $true
+            $cfg['CatalogUpdates'] = 'Off'
+        }
+
+        if ($policy.ContainsKey('ForbidUpdateNotices') -and [bool]$policy['ForbidUpdateNotices']) {
+            $cfg['UpdateNotices'] = 'Off'
         }
 
         if ($policy.ContainsKey('ForbidLlmArguments') -and [bool]$policy['ForbidLlmArguments']) {
@@ -191,6 +204,10 @@ function Get-TIEffectiveConfig {
         SetupHints              = [bool]$cfg['SetupHints']
         IssueReports            = if ([string]$cfg['IssueReports'] -eq 'Off') { 'Off' } else { 'Prompt' }
         IssueReportsForbidden   = $issuesForbidden
+        CatalogUpdates          = if ([string]$cfg['CatalogUpdates'] -eq 'Off') { 'Off' } else { 'Prompt' }
+        CatalogUpdatesForbidden = $catalogUpdatesForbidden
+        UpdateNotices           = if ([string]$cfg['UpdateNotices'] -eq 'Off') { 'Off' } else { 'Weekly' }
+        HeldTools               = @($cfg['HeldTools'] | Where-Object { $_ })
         Setup                   = if ([string]$cfg['Setup'] -in @('Prompt', 'Skip')) { [string]$cfg['Setup'] } else { 'Prompt' }
         LlmConfig               = $cfg['LlmConfig']
         PolicyApplied           = $policyApplied

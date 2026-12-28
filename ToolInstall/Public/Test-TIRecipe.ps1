@@ -59,6 +59,7 @@ function Test-TIRecipe {
     )
 
     process {
+        trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
         $plat = Get-TIPlatformInfo
         $cfg = Get-TIEffectiveConfig
 
@@ -72,7 +73,7 @@ function Test-TIRecipe {
         }
 
         if ($null -eq $tool) {
-            throw 'ToolInstall: Recipe not found.'
+            throw (New-TIError -Goal 'Testing a recipe' -Problem "The catalog has no recipe for '$(if ($Id) { $Id } else { $Command })'." -NextSteps "Search for the right name: Find-TIRecipe -Query '$(if ($Id) { $Id } else { $Command })'", 'See the ids that exist: Get-TIRecipe | Select-Object id, name' -ErrorId RecipeNotFound -Category ObjectNotFound)
         }
 
         $targetCmd = if ($PSCmdlet.ParameterSetName -eq 'ByCommand') { $Command } else { @($tool.commands)[0] }

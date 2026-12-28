@@ -125,7 +125,7 @@ function Get-TIPipelinePeers {
                 }
             }
         }
-    } catch { }
+    } catch { Write-TIFallback 'Could not read the other commands of the pipeline' 'only the missing command' $_ }
 
     $peers = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -144,6 +144,10 @@ function Get-TIPipelinePeers {
     return $peers.ToArray()
 }
 
+# Made from text, so that it belongs to no file: PowerShell 7 puts an error that comes from a file on one line, which
+# would lose the four parts.
+$script:FaultCall = [scriptblock]::Create('param($Name, $Peers) Invoke-TI -Name $Name -AdditionalCommands $Peers')
+
 function New-TIShimScriptBlock {
     # Bound to the ToolInstall module so $script: state stays intact (never GetNewClosure()).
     $mod = $ExecutionContext.SessionState.Module
@@ -161,15 +165,13 @@ function New-TIShimScriptBlock {
                 $script:PipelineBatchCache[$lineKey].ContainsKey($invName)) {
                 $cached = $script:PipelineBatchCache[$lineKey][$invName]
                 if ($cached.Failed) {
-                    throw [System.Management.Automation.CommandNotFoundException]::new(
-                        "The term '$($MyInvocation.InvocationName)' is not recognized as a name of a cmdlet, function, script file, or executable program."
-                    )
+                    throw (New-TINotFoundError -Term $MyInvocation.InvocationName -Reason 'It was not installed. The other commands of this pipeline were looked up with it, and that failed or was declined.' -Decision $script:LastFaultDecision)
                 }
                 $tool = $cached.Tool
             } else {
                 $peers = Get-TIPipelinePeers -CurrentCommand $invName -InvocationLine $MyInvocation.Line -PipelineLength $MyInvocation.PipelineLength
                 try {
-                    $faultResult = Invoke-TI -Name $invName -AdditionalCommands $peers
+                    $faultResult = & $script:FaultCall $invName $peers
                     $tool = $faultResult
 
                     # Cache resolved paths for peer commands in this pipeline
@@ -195,13 +197,11 @@ function New-TIShimScriptBlock {
             }
 
             if ($null -eq $tool -or [string]::IsNullOrWhiteSpace($tool.Path)) {
-                throw [System.Management.Automation.CommandNotFoundException]::new(
-                    "The term '$($MyInvocation.InvocationName)' is not recognized as a name of a cmdlet, function, script file, or executable program."
-                )
+                throw (New-TINotFoundError -Term $MyInvocation.InvocationName -Reason 'The install ended, but its program was not found.' -Decision Approved)
             }
 
             if ($tool.PSObject.Properties['Resume'] -and $tool.Resume -eq $false) {
-                Write-Warning "ToolInstall: '$invName' was installed ($($tool.Path)), but this recipe cannot be auto-resumed immediately (a restart or new session may be required)."
+                Write-TIProblem -Goal "Running '$invName' after installing it" -Problem "It is installed, at '$($tool.Path)', but it cannot run in this window yet." -NextSteps "Open a new PowerShell window and run '$invName' there", 'If it still does not run, restart Windows'
                 $shouldRun = $false
             } else {
                 $toolPath = $tool.Path
@@ -245,7 +245,7 @@ function Test-TIHandlerContention {
     if (-not $script:HandlerEnabled) { return $false }
     $current = $ExecutionContext.InvokeCommand.CommandNotFoundAction
     if ($null -ne $script:RegisteredHandler -and -not [object]::ReferenceEquals($current, $script:RegisteredHandler)) {
-        Write-Warning 'ToolInstall: CommandNotFoundAction was overwritten by another module. Run Enable-TI -Force to re-register.'
+        Write-TIProblem -Goal 'Offering to install commands that are missing' -Problem 'Another module or script has replaced the command-not-found handler of ToolInstall in this window.' -NextSteps 'Run Enable-TI -Force to put it back', "To keep both, load the other module before ToolInstall in your profile: $PROFILE"
         return $true
     }
     return $false
@@ -255,7 +255,7 @@ function Register-TIFeedbackProvider {
     $fbInterface = 'System.Management.Automation.Subsystem.Feedback.IFeedbackProvider' -as [type]
     $subMgr = 'System.Management.Automation.Subsystem.SubsystemManager' -as [type]
     if ($null -eq $fbInterface -or $null -eq $subMgr) {
-        Add-TITrace 'IFeedbackProvider subsystem not available in this PowerShell host (it needs PowerShell 7.4 or later).'
+        Write-TIFallback "PowerShell $($PSVersionTable.PSVersion) has no feedback providers, which need 7.4 or later" 'no suggestions'
         return $false
     }
 
@@ -289,7 +289,7 @@ function Register-TIFeedbackProvider {
         try {
             Add-Type -TypeDefinition $code -ErrorAction Stop
         } catch {
-            Add-TITrace "Failed compiling SuggestFeedbackProvider: $($_.Exception.Message)"
+            Write-TIFallback 'Failed compiling SuggestFeedbackProvider' 'no suggestions' $_
             return $false
         }
     }
@@ -320,7 +320,7 @@ function Register-TIFeedbackProvider {
         $script:FeedbackProviderRegistered = $true
         return $true
     } catch {
-        Add-TITrace "Failed registering FeedbackProvider: $($_.Exception.Message)"
+        Write-TIFallback 'Failed registering FeedbackProvider' 'no suggestions' $_
         return $false
     }
 }
@@ -331,7 +331,7 @@ function Unregister-TIFeedbackProvider {
     if ($null -ne $subMgr -and ('ToolInstall.SuggestFeedbackProvider' -as [type])) {
         try {
             $subMgr::UnregisterSubsystem([System.Management.Automation.Subsystem.SubsystemKind]::FeedbackProvider, [ToolInstall.SuggestFeedbackProvider]::ProviderId)
-        } catch { }
+        } catch { Write-TIFallback 'Could not unregister the feedback provider' 'leaving it until PowerShell closes' $_ }
     }
     $script:FeedbackProviderRegistered = $false
 }
@@ -361,7 +361,7 @@ function Register-TIHintHandler {
             $script:HintPaths[$key.ToLowerInvariant()] = $cmd.Source
             $e.CommandScriptBlock = $script:CachedHintShim
         } catch {
-            Add-TITrace "Hint handler error for '$name': $($_.Exception.Message)"
+            Write-TIFallback "Hint handler error for '$name'" 'running the command without setup hints' $_
         }
     }
     $bound = if ($null -ne $mod) { $mod.NewBoundScriptBlock($body) } else { $body }
@@ -376,7 +376,7 @@ function Unregister-TIHintHandler {
     if ([object]::ReferenceEquals($current, $script:RegisteredHintHandler)) {
         $ExecutionContext.InvokeCommand.PostCommandLookupAction = $script:PreviousPostCommandLookupAction
     } else {
-        Write-Warning 'ToolInstall: PostCommandLookupAction was replaced by another module; leaving it in place.'
+        Write-TIFallback 'Another module has replaced the PostCommandLookupAction handler of ToolInstall' 'leaving the other handler in place' -Show
     }
     $script:PreviousPostCommandLookupAction = $null
     $script:RegisteredHintHandler = $null

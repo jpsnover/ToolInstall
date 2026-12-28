@@ -44,6 +44,7 @@ function Get-TIHistory {
         [datetime]$Since,
         [ValidateSet('Ok', 'Failed', 'Declined', 'Cancelled', 'Blocked', 'Error')][string]$Result
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     $entries = Read-TIAuditEntries
 
@@ -58,7 +59,7 @@ function Get-TIHistory {
     if ($PSBoundParameters.ContainsKey('Since')) {
         $sinceUtc = $Since.ToUniversalTime()
         $entries = @($entries | Where-Object {
-            try { [DateTime]::Parse($_.timestamp).ToUniversalTime() -ge $sinceUtc } catch { $false }
+            try { [DateTime]::Parse($_.timestamp).ToUniversalTime() -ge $sinceUtc } catch { Write-TIFallback 'A history entry has a time that cannot be read' 'the other entries' $_; $false }
         })
     }
 

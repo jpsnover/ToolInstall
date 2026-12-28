@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026.12.28.2",
+  "version": "2026.12.28.3",
   "os": "windows",
   "osTarget": "Windows 11",
   "generated": "2026-12-28",
@@ -105,7 +105,7 @@
         ]
       },
       "notes": "Bootstrap root. Ships with Windows 11 as part of App Installer; nothing to install.",
-      "missingHint": "In an administrator PowerShell, run:\n  Install-Module Microsoft.WinGet.Client -Force\n  Repair-WinGetPackageManager -AllUsers\nThen try again.",
+      "missingHint": "In an administrator PowerShell, run:\n  Install-Module Microsoft.WinGet.Client -Force\n  Repair-WinGetPackageManager -AllUsers\nThen run your command again.",
       "recipes": [
         {
           "mechanism": "preinstalled",
@@ -1938,7 +1938,7 @@
           "installerTypes": [
             "portable"
           ],
-          "minOS": null,
+          "minOS": "10.0.17763.0",
           "path": {
             "hints": [
               "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
@@ -1948,6 +1948,7 @@
           },
           "provenance": {
             "source": "winget-pkgs",
+            "minOSSource": "https://docs.claude.com/en/docs/claude-code/setup",
             "manifestVersion": "2.1.356",
             "checked": "2026-12-23"
           }
@@ -2657,13 +2658,18 @@
           "installerTypes": [
             "exe"
           ],
-          "minOS": null,
+          "minOS": "10.0.19045.0",
+          "windowsType": [
+            "client"
+          ],
+          "windowsTypeHint": "To run containers on Windows Server, see https://learn.microsoft.com/virtualization/windowscontainers/quick-start/set-up-environment. The docker command alone needs a Docker engine to connect to.",
           "elevation": [
             "elevatesSelf"
           ],
           "resume": false,
           "provenance": {
             "source": "winget-pkgs",
+            "minOSSource": "https://docs.docker.com/desktop/setup/install/windows-install/",
             "manifestVersion": "4.103.0",
             "checked": "2026-12-23"
           }
@@ -6732,9 +6738,10 @@
           "installerTypes": [
             "inno"
           ],
-          "minOS": null,
+          "minOS": "10.0.19045.0",
           "provenance": {
             "source": "winget-pkgs",
+            "minOSSource": "https://github.com/ollama/ollama/blob/main/docs/windows.mdx",
             "manifestVersion": "0.40.25",
             "checked": "2026-12-23"
           }
@@ -7387,9 +7394,10 @@
           "installerTypes": [
             "burn"
           ],
-          "minOS": null,
+          "minOS": "10.0.19041.0",
           "provenance": {
             "source": "winget-pkgs",
+            "minOSSource": "https://github.com/containers/podman/blob/v5.8/docs/tutorials/podman-for-windows.md",
             "manifestVersion": "5.8.10",
             "checked": "2026-12-23"
           }
@@ -10473,9 +10481,10 @@
           "installerTypes": [
             "inno"
           ],
-          "minOS": null,
+          "minOS": "10.0.18362.0",
           "provenance": {
             "source": "winget-pkgs",
+            "minOSSource": "https://github.com/zed-industries/zed/blob/main/docs/src/installation.md",
             "manifestVersion": "1.33.0",
             "checked": "2026-12-23"
           }
@@ -12482,7 +12491,7 @@
           ],
           "scopes": [],
           "installerTypes": "zip/portable",
-          "minOS": null,
+          "minOS": "10.0.22000.0",
           "path": {
             "hints": [
               "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",

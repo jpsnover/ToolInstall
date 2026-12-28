@@ -3,7 +3,7 @@
 .SYNOPSIS
     Builds the release copy of the ToolInstall module: one .psm1 with every script inlined.
 .DESCRIPTION
-    The source module dot-sources 36 files at import. Inlining them into the .psm1 cuts about 0.15 s from
+    The source module dot-sources about 40 files at import. Inlining them into the .psm1 cuts about 0.15 s from
     every new PowerShell session that imports ToolInstall. The release copy is what gets published:
 
         ./Scripts/Build-Module.ps1
@@ -19,13 +19,20 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $SourcePath).Path
+. (Join-Path $source 'Private\Errors.ps1')
+
+# The rules for error messages are in CLAUDE.md. Code that breaks them is not built, so it cannot be published.
+$broken = @(& (Join-Path $PSScriptRoot 'Test-ErrorMessages.ps1'))
+if ($broken.Count -gt 0) {
+    throw (New-TIError -Goal 'Building the release copy of ToolInstall' -Problem "$($broken.Count) places break the rules for error messages:`n$(@($broken | ForEach-Object { "$($_.File):$($_.Line) $($_.Rule)" }) -join "`n")" -NextSteps 'Fix each place. The rules and the helpers are in CLAUDE.md', 'Check again: ./Scripts/Test-ErrorMessages.ps1')
+}
 if (Test-Path -LiteralPath $OutputPath) { Remove-Item -LiteralPath $OutputPath -Recurse -Force }
 New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
 
 $psm1 = Get-Content -LiteralPath (Join-Path $source 'ToolInstall.psm1') -Raw
 $loaderStart = $psm1.IndexOf('# Load private implementation files in deterministic order')
 $loaderEnd = $psm1.IndexOf('# Initialize in-memory state')
-if ($loaderStart -lt 0 -or $loaderEnd -lt $loaderStart) { throw 'Could not find the loader section in ToolInstall.psm1.' }
+if ($loaderStart -lt 0 -or $loaderEnd -lt $loaderStart) { throw (New-TIError -Goal 'Building the release copy of ToolInstall' -Problem "The loader section was not found in '$source\ToolInstall.psm1' (start $loaderStart, end $loaderEnd)." -NextSteps 'Put back the comments "# Load private implementation files in deterministic order" and "# Initialize in-memory state" in ToolInstall.psm1') }
 
 # Same order the source loader uses: the private list, then public files by name.
 $orderMatch = [regex]::Match($psm1, '\$privateOrder = @\((?<list>[^)]*)\)')
@@ -47,7 +54,7 @@ $null = $sb.Append($psm1.Substring($loaderEnd))
 
 $errors = $null
 $null = [System.Management.Automation.Language.Parser]::ParseInput($sb.ToString(), [ref]$null, [ref]$errors)
-if ($errors.Count -gt 0) { throw "The inlined module does not parse: $($errors[0].Message) (line $($errors[0].Extent.StartLineNumber))" }
+if ($errors.Count -gt 0) { throw (New-TIError -Goal 'Building the release copy of ToolInstall' -Problem "The combined module does not parse: $($errors[0].Message) Line $($errors[0].Extent.StartLineNumber): $($errors[0].Extent.Text)" -NextSteps 'Import the source module, which names the file: Import-Module ./ToolInstall/ToolInstall.psd1 -Force') }
 [System.IO.File]::WriteAllText((Join-Path $OutputPath 'ToolInstall.psm1'), $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
 
 # Data files ship as they are.

@@ -24,6 +24,7 @@ function Get-TISetup {
     #>
     [CmdletBinding()]
     param([Parameter(Position = 0)][string]$Name)
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     Initialize-TICatalogIndex
     $state = Get-TISetupState
@@ -32,7 +33,7 @@ function Get-TISetup {
         $norm = (Normalize-TICommandName -Name $Name).ToLowerInvariant()
         if ($script:CommandIndex.ContainsKey($norm)) { @($script:CommandIndex[$norm]) }
         elseif ($script:ToolIdIndex.ContainsKey($norm)) { @($script:ToolIdIndex[$norm]) }
-        else { throw "No catalog tool provides '$Name'." }
+        else { throw (New-TIError -Goal "Finding the setup steps of '$Name'" -Problem "No catalog tool has the command or id '$Name'." -NextSteps "Search for the right name: Find-TIRecipe -Query '$Name'", 'Get the newest catalog, which may have it: Update-TICatalog' -Category ObjectNotFound -TargetObject $Name -ErrorId ToolIdNotFound) }
     } else {
         @($state.Keys | Where-Object { $script:ToolIdIndex.ContainsKey($_) } | ForEach-Object { $script:ToolIdIndex[$_] })
     }

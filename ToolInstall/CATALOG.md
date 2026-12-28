@@ -1,6 +1,6 @@
 # ToolInstall Shipped Catalog (Windows)
 
-Generated from `Catalog/windows.json` (version 2026.12.28.2, schema 1, date 2026-12-28).
+Generated from `Catalog/windows.json` (version 2026.12.28.3, schema 1, date 2026-12-28).
 
 ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
 

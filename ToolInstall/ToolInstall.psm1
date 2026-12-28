@@ -6,11 +6,13 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
     $script:IsMacOS = $false
     $script:IsLinux = $false
 } elseif ($PSVersionTable.PSVersion -lt [version]'7.0') {
-    throw "ToolInstall needs Windows PowerShell 5.1, or PowerShell 7.0 or later. This is $($PSVersionTable.PSVersion)."
+    # Written out here, because the helpers for errors are not loaded yet.
+    throw "`n  Goal:     Loading the ToolInstall module`n  Problem:  It needs Windows PowerShell 5.1, or PowerShell 7.0 or later. This is $($PSVersionTable.PSVersion).`n  Location: ToolInstall.psm1`n  Next steps:`n   1. Run powershell.exe, which is part of Windows, and import the module there`n   2. Or get PowerShell 7: https://aka.ms/powershell"
 }
 
 $script:ModuleRoot = $PSScriptRoot
 $script:LastFaultError = $null
+$script:LastFaultDecision = $null
 $script:LastFailure = $null
 $script:ShippedSetupVersion = $null
 $script:IssueSearchOverride = $null
@@ -56,9 +58,13 @@ $script:CachedElevationType = $null
 $script:NativeArchConfirmed = $false
 $script:InstallPassthroughOverride = $null
 $script:InstalledCommandOverride = $null
+$script:CatalogDownloadOverride = $null
+$script:UpdateCheckOverride = $null
+$script:RetryDelayMs = $null
 
 # Load private implementation files in deterministic order
 $privateOrder = @(
+    'Errors.ps1',
     'Compat.ps1',
     'Audit.ps1',
     'Platform.ps1',
@@ -72,6 +78,7 @@ $privateOrder = @(
     'Report.ps1',
     'Planner.ps1',
     'Consent.ps1',
+    'Updates.ps1',
     'Handler.ps1'
 )
 
@@ -97,5 +104,5 @@ Initialize-TILearnedSessionPaths
 $ExecutionContext.SessionState.Module.OnRemove = {
     try {
         Disable-TI -Confirm:$false
-    } catch { }
+    } catch { Write-TIFallback 'Could not turn ToolInstall off while the module was removed' 'leaving its handler until PowerShell closes' $_ }
 }

@@ -127,6 +127,7 @@ function Invoke-TICaptureCommand {
             Output   = ($out | Out-String)
         }
     } catch {
+        Write-TIFallback "Could not run '$Command'" 'treating it as missing' $_
         return [pscustomobject]@{ Found = $false; ExitCode = -1; Output = $_.Exception.Message }
     } finally {
         $script:BypassHandler = $prevBypass
@@ -219,7 +220,7 @@ function Confirm-TIPackageInIndex {
                     }
                     $pub = if ($meta.author -is [string]) { $meta.author } elseif ($meta.author.name) { $meta.author.name } else { 'npmjs' }
                     return [pscustomobject]@{ Confirmed = $true; Name = $meta.name; Publisher = $pub; Version = $meta.version; Source = 'npmjs'; ClaimsCommand = $claimsCmd }
-                } catch { }
+                } catch { Write-TIFallback "Could not read what npm says about '$Package'" 'treating the package as unconfirmed' $_ }
             }
             return [pscustomobject]@{ Confirmed = $false; Reason = "Package '$Package' not found in npm registry." }
         }
@@ -232,7 +233,7 @@ function Confirm-TIPackageInIndex {
                     $pub = if ($meta.info.author) { $meta.info.author } elseif ($meta.info.maintainer) { $meta.info.maintainer } else { 'PyPI' }
                     return [pscustomobject]@{ Confirmed = $true; Name = $meta.info.name; Publisher = $pub; Version = $meta.info.version; Source = 'pypi'; ClaimsCommand = $true }
                 }
-            } catch { }
+            } catch { Write-TIFallback "Could not find '$Package' on PyPI" 'treating the package as unconfirmed' $_ }
             return [pscustomobject]@{ Confirmed = $false; Reason = "Package '$Package' not found on PyPI." }
         }
         'scoop' {
@@ -473,7 +474,7 @@ function ConvertFrom-TILlmResponse {
     try {
         $parsed = $jsonText | ConvertFrom-Json -ErrorAction Stop
     } catch {
-        Add-TITrace "LLM output was not valid JSON: $($_.Exception.Message)"
+        Write-TIFallback 'LLM output was not valid JSON' 'no suggestions from the language model' $_
         return @()
     }
 
@@ -489,7 +490,7 @@ function ConvertFrom-TILlmResponse {
         $mech = [string]$c.mechanism
         $pkg = [string]$c.package
         if ($mech -eq 'url' -or -not (Test-TISafePackageId -Mechanism $mech -Package $pkg)) {
-            Add-TITrace "Rejected unsafe LLM candidate: mechanism='$mech', package='$pkg'"
+            Write-TIFallback "The language model suggested an unsafe package ('$mech', '$pkg')" 'the other suggestions'
             continue
         }
         $valid.Add([pscustomobject]@{
@@ -606,7 +607,7 @@ function New-TILlmAdapterScriptBlock {
             } | ConvertTo-Json -Depth 12
             $resp = Invoke-RestMethod -Method Post -Uri $cfg.Endpoint -UseBasicParsing -ContentType 'application/json; charset=utf-8' -Headers $headers -Body $body -TimeoutSec 120 -ErrorAction Stop
             if ($resp.stop_reason -eq 'refusal') {
-                Add-TITrace "Anthropic LLM resolver declined the request ($($resp.stop_details.category))."
+                Write-TIFallback "The language model declined the request ($($resp.stop_details.category))" 'no suggestions from it'
                 return $null
             }
             $rawContent = ($resp.content | Where-Object { $_.type -eq 'text' } | Select-Object -First 1).text
@@ -661,7 +662,7 @@ function Invoke-TILlmResolver {
         Enable-TITls12
         $rawOutput = & $llmResolver $request
     } catch {
-        Add-TITrace "LLM resolver error: $($_.Exception.Message)"
+        Write-TIFallback 'LLM resolver error' 'no suggestions from the language model' $_ -Show
         return @()
     }
 
@@ -680,7 +681,7 @@ function Invoke-TILlmResolver {
 
         $check = Confirm-TIPackageInIndex -Mechanism $cand.mechanism -Package $cand.package -CommandName $CommandName
         if (-not $check.Confirmed) {
-            Add-TITrace "Discarding unconfirmed LLM candidate '$($cand.mechanism):$($cand.package)': $($check.Reason)"
+            Write-TIFallback "Could not confirm the suggested package '$($cand.mechanism):$($cand.package)': $($check.Reason)" 'the other suggestions'
             continue
         }
 
@@ -755,7 +756,7 @@ function Resolve-TICommandCandidates {
                 $res = & $custom.ScriptBlock $req
                 & $addUnique $res
             } catch {
-                Add-TITrace "Custom resolver '$resolverName' failed: $($_.Exception.Message)"
+                Write-TIFallback "Custom resolver '$resolverName' failed" 'the other resolvers' $_ -Show
             }
             continue
         }

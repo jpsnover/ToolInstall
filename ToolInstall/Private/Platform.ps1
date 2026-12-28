@@ -36,7 +36,7 @@ function Initialize-TINativeMethods {
     try {
         Add-Type -TypeDefinition $code -ErrorAction Stop
     } catch {
-        Add-TITrace "NativeMethods Add-Type failed: $($_.Exception.Message)"
+        Write-TIFallback 'NativeMethods Add-Type failed' 'the processor type that .NET reports' $_
     }
 }
 
@@ -104,7 +104,7 @@ function Get-TIElevationTypeUncached {
             '}'
         ) -join "`n"
         try { Add-Type -TypeDefinition $code -ErrorAction Stop } catch {
-            Add-TITrace "TokenInfo Add-Type failed: $($_.Exception.Message)"
+            Write-TIFallback 'TokenInfo Add-Type failed' 'an unknown account type' $_
             return 'Unknown'
         }
     }
@@ -123,6 +123,7 @@ function Test-TIElevated {
             $principal = [System.Security.Principal.WindowsPrincipal]::new($identity)
             return $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
         } catch {
+            Write-TIFallback 'Could not tell whether this is an administrator session' 'a normal session' $_
             return $false
         }
     } else {
@@ -130,6 +131,7 @@ function Test-TIElevated {
             $uid = & id -u 2>$null
             return ($uid -eq '0')
         } catch {
+            Write-TIFallback 'Could not tell whether this is the root user' 'a normal user' $_
             return $false
         }
     }
@@ -159,6 +161,7 @@ function Get-TIPlatformInfo {
 
     $osVersion = [System.Environment]::OSVersion.Version.ToString()
     $osBuild = [System.Environment]::OSVersion.Version.Build
+    $windowsType = $null
     $hasRosetta = $false
     $linuxDistro = $null
     $linuxVersion = $null
@@ -169,11 +172,14 @@ function Get-TIPlatformInfo {
         # RuntimeInformation.OSArchitecture already reports the OS architecture under emulation on .NET 6+.
         # IsWow64Process2 confirms it later, at plan time (Confirm-TINativeArch), not at import:
         # compiling the native helper is the costliest part of a cold import.
+        # Windows and Windows Server share build numbers; this says which one it is (Client, Server or Server Core).
+        $kind = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion', 'InstallationType', $null)
+        $windowsType = if ($kind -like 'Server*') { 'server' } elseif ($kind -eq 'Client') { 'client' } else { $null }
     } elseif ($IsMacOS) {
         try {
             $ver = (& sw_vers -productVersion 2>$null)
             if ($ver) { $osVersion = $ver.Trim() }
-        } catch { }
+        } catch { Write-TIFallback 'sw_vers did not give the macOS version' 'the version that .NET reports' $_ }
         if ($nativeArch -eq 'arm64') {
             $hasRosetta = (Test-Path '/Library/Apple/usr/share/rosetta/rosetta') -or
                           (Test-Path '/usr/libexec/rosetta/runtime')
@@ -199,7 +205,7 @@ function Get-TIPlatformInfo {
                 $libcFamily = 'glibc'
                 if ($lddOut -match '([0-9]+\.[0-9]+)\s*$') { $libcVersion = $Matches[1] }
             }
-        } catch { }
+        } catch { Write-TIFallback 'Could not read the version of the C library' 'an unknown C library' $_ }
     }
 
     $info = [pscustomobject]@{
@@ -207,6 +213,7 @@ function Get-TIPlatformInfo {
         OS           = $os
         OSVersion    = $osVersion
         OSBuild      = $osBuild
+        WindowsType  = $windowsType
         NativeArch   = $nativeArch
         ProcessArch  = $procArch
         IsElevated   = (Test-TIElevated)
@@ -235,7 +242,7 @@ function Confirm-TINativeArch {
                 $Platform.NativeArch = $mapped
             }
         } catch {
-            Add-TITrace "IsWow64Process2 unavailable, keeping OSArchitecture: $($_.Exception.Message)"
+            Write-TIFallback 'IsWow64Process2 unavailable, keeping OSArchitecture' 'the processor type that .NET reports' $_
         }
     }
     return $Platform
@@ -299,6 +306,7 @@ function ConvertTo-TIVersion {
         try {
             return [version]::Parse($vStr)
         } catch {
+            Write-TIFallback "'$VersionText' is not a version number" 'no version' $_
             return $null
         }
     }
@@ -326,6 +334,37 @@ function Test-TIMinOS {
     if ($cBld -ne $mBld) { return $cBld -gt $mBld }
     $cRev = [Math]::Max(0, $curVer.Revision); $mRev = [Math]::Max(0, $minVer.Revision)
     return $cRev -ge $mRev
+}
+
+function Test-TIWindowsType {
+    # Whether a recipe is for this kind of Windows. No windowsType in the recipe, or an unknown kind, means yes.
+    param([Parameter(Mandatory)][psobject]$Recipe, [psobject]$Platform = (Get-TIPlatformInfo))
+    $wanted = @(if ($Recipe.PSObject.Properties['windowsType']) { $Recipe.windowsType | Where-Object { $_ } })
+    if ($wanted.Count -eq 0 -or $Platform.OS -ne 'windows') { return $true }
+    $kind = if ($Platform.PSObject.Properties['WindowsType']) { $Platform.WindowsType } else { $null }
+    return (-not $kind -or $kind -in $wanted)
+}
+
+function Format-TIWindowsVersion {
+    # '10.0.19045.0' -> 'Windows 10 version 22H2 (build 19045)'. The build stays in the text because Windows
+    # Server has its own names for the same builds.
+    param([Parameter(Mandatory)][string]$Version)
+    $v = ConvertTo-TIVersion -VersionText $Version
+    if ($null -eq $v) { return "Windows $Version" }
+    if ($v.Major -lt 10) {
+        $old = @{ '6.1' = 'Windows 7'; '6.2' = 'Windows 8'; '6.3' = 'Windows 8.1' }["$($v.Major).$($v.Minor)"]
+        return $(if ($old) { $old } else { "Windows $Version" })
+    }
+    if ($v.Build -le 0) { return 'Windows 10' }
+    $name = @{
+        10240 = '10 version 1507'; 10586 = '10 version 1511'; 14393 = '10 version 1607'; 15063 = '10 version 1703'
+        16299 = '10 version 1709'; 17134 = '10 version 1803'; 17763 = '10 version 1809'; 18362 = '10 version 1903'
+        18363 = '10 version 1909'; 19041 = '10 version 2004'; 19042 = '10 version 20H2'; 19043 = '10 version 21H1'
+        19044 = '10 version 21H2'; 19045 = '10 version 22H2'; 22000 = '11 version 21H2'; 22621 = '11 version 22H2'
+        22631 = '11 version 23H2'; 26100 = '11 version 24H2'; 26200 = '11 version 25H2'
+    }[$v.Build]
+    if ($name) { return "Windows $name (build $($v.Build))" }
+    return "Windows build $($v.Build)"
 }
 
 function Resolve-TILauncherTarget {
@@ -479,6 +518,7 @@ function Get-TIBinaryArchitecture {
             $fs.Dispose()
         }
     } catch {
+        Write-TIFallback "Could not read '$target'" 'the processor type of this PC for a Store app alias, or unknown for another file' $_
         if ($IsWindows -and $target -match '\\WindowsApps\\') {
             $plat = Get-TIPlatformInfo
             return [pscustomobject]@{

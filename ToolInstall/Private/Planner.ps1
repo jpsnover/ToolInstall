@@ -106,6 +106,7 @@ function Select-TIFittingRecipes {
         [Parameter(Mandatory)][object[]]$Candidates,
         [Parameter(Mandatory)][string]$RequestedScope,
         [switch]$RetryFailed,   # offer recipes that failed here before
+        [switch]$IgnoreMinOS,
         [psobject]$Platform = (Get-TIPlatformInfo),
         [psobject]$Config = (Get-TIEffectiveConfig)
     )
@@ -141,7 +142,9 @@ function Select-TIFittingRecipes {
 
                 # OS version minOS check
                 $minOS = if ($recipe.PSObject.Properties['minOS']) { [string]$recipe.minOS } else { $null }
-                if (-not (Test-TIMinOS -MinOS $minOS -Platform $Platform)) { continue }
+                if (-not $IgnoreMinOS -and -not (Test-TIMinOS -MinOS $minOS -Platform $Platform)) { continue }
+
+                if (-not (Test-TIWindowsType -Recipe $recipe -Platform $Platform)) { continue }
 
                 # Failed observation check on this platform/scope
                 $obsStatus = Get-TIRecipeObservationStatus -Tool $tool -Recipe $recipe -Scope $TargetScope -Platform $Platform
@@ -237,6 +240,36 @@ function Select-TIFittingRecipes {
     }
 }
 
+function Get-TIOldWindowsMessage {
+    # When a newer Windows is all that a tool lacks, says which one. Returns $null when that is not the reason.
+    param(
+        [Parameter(Mandatory)][string]$CommandName,
+        [Parameter(Mandatory)][object[]]$Candidates,
+        [Parameter(Mandatory)][string]$RequestedScope,
+        [Parameter(Mandatory)][psobject]$Platform,
+        [Parameter(Mandatory)][psobject]$Config
+    )
+    if ($Platform.OS -ne 'windows') { return $null }
+    $fit = Select-TIFittingRecipes -CommandName $CommandName -Candidates $Candidates -RequestedScope $RequestedScope -RetryFailed -IgnoreMinOS -Platform $Platform -Config $Config
+    $best = @(@($fit.Matches) + @($fit.AlternateMatches) | Where-Object { $_ -and $_.Recipe.minOS } | Sort-Object { ConvertTo-TIVersion -VersionText $_.Recipe.minOS }) | Select-Object -First 1
+    if ($null -eq $best -or (Test-TIMinOS -MinOS $best.Recipe.minOS -Platform $Platform)) { return $null }
+    $build = { param($v) $x = ConvertTo-TIVersion -VersionText $v; if ($x.Build -gt 0) { $x.Build } else { "$($x.Major).$($x.Minor)" } }
+    return "$($best.Tool.name) needs $(Format-TIWindowsVersion -Version $best.Recipe.minOS) or later. This PC has Windows build $(& $build $Platform.OSVersion)."
+}
+
+function Get-TIWindowsTypeMessage {
+    # One sentence for each tool that is not for this kind of Windows, desktop or Server. Nothing when all are.
+    param([Parameter(Mandatory)][object[]]$Candidates, [Parameter(Mandatory)][psobject]$Platform)
+    foreach ($tool in @($Candidates | ForEach-Object { $_.Tool })) {
+        $recipes = @($tool.recipes | Where-Object { $_ })
+        if ($recipes.Count -eq 0 -or @($recipes | Where-Object { Test-TIWindowsType -Recipe $_ -Platform $Platform }).Count -gt 0) { continue }
+        $text = if ($Platform.WindowsType -eq 'server') { "$($tool.name) does not support Windows Server." } else { "$($tool.name) works only on Windows Server." }
+        $hint = $recipes | Where-Object { $_.PSObject.Properties['windowsTypeHint'] -and $_.windowsTypeHint } | Select-Object -First 1
+        if ($hint) { $text += " $($hint.windowsTypeHint)" }
+        $text
+    }
+}
+
 function Get-TIMissingRootMessage {
     # A tool whose only recipes are 'preinstalled' comes with the OS: ToolInstall cannot install it. Returns why
     # a plan that needs it must stop, or $null when the tool has a real recipe.
@@ -247,6 +280,14 @@ function Get-TIMissingRootMessage {
             else { "$cmd ($($Tool.name)) normally comes with the operating system, and ToolInstall cannot install it." }
     if ($Tool.PSObject.Properties['missingHint'] -and $Tool.missingHint) { $text += "`n$($Tool.missingHint)" }
     return $text
+}
+
+function Get-TIMissingRootSteps {
+    param([Parameter(Mandatory)][psobject]$Tool, [Parameter(Mandatory)][string]$CommandName)
+    if ($Tool.id -eq 'winget') {
+        "Open PowerShell as administrator and run: Install-Tool '$CommandName'. ToolInstall then adds winget by itself"
+        'Or run the commands above, under Problem, in PowerShell as administrator'
+    } else { "Add $($Tool.name) to Windows: see Settings > System > Optional features"; "Then run: Install-Tool '$CommandName'" }
 }
 
 function New-TIBootstrapMatch {
@@ -366,6 +407,7 @@ function New-TIPlan {
     $scopeFallbackInfo = $null
     $typoSuggestion = $null
     $planError = $null
+    $planSteps = @()
     $maxDepth = [Math]::Max(1, [int]$Config.MaxDepth)
 
     # Recursive DFS resolver for a toolId (declared in `requires`)
@@ -373,10 +415,10 @@ function New-TIPlan {
         param([string]$DepId, [int]$Depth, [string]$DepScope)
 
         if ($Depth -gt $maxDepth) {
-            throw "Dependency resolution exceeded MaxDepth ($maxDepth) at '$DepId'."
+            throw (New-TIError -Goal "Working out what '$cmdName' needs" -Problem "The tools that it needs go more than $maxDepth levels deep, at '$DepId'." -NextSteps "Install that tool first: Install-Tool '$DepId'", "Allow more levels: Set-TIConfig -MaxDepth $($maxDepth + 5)" -ErrorId TooDeep)
         }
         if ($visiting.Contains($DepId)) {
-            throw "Dependency cycle detected involving '$DepId'."
+            throw (New-TIError -Goal "Working out what '$cmdName' needs" -Problem "The recipes need each other, in a cycle: $(@($visiting) + $DepId -join ' -> ')." -NextSteps "Look at what the recipe needs: (Get-TIRecipe -Command '$cmdName').recipes.requires", "If you did not add it yourself, get the newest catalog: Update-TICatalog", "Install '$DepId' from its own website first" -ErrorId DependencyCycle)
         }
         if ($addedToolIds.Contains($DepId)) {
             return
@@ -394,7 +436,7 @@ function New-TIPlan {
         }
 
         if ($null -eq $depTool) {
-            throw "Required dependency '$DepId' could not be resolved in catalog."
+            throw (New-TIError -Goal "Working out what '$cmdName' needs" -Problem "It needs '$DepId', and there is no recipe for that." -NextSteps 'Get the newest catalog, which may have it: Update-TICatalog', "Search for it: Find-TIRecipe -Query '$DepId' -IncludeIndex" -ErrorId MissingDependency -Category ObjectNotFound -TargetObject $DepId)
         }
 
         # Skip dependency if already installed on this machine
@@ -405,7 +447,7 @@ function New-TIPlan {
         $missingRoot = Get-TIMissingRootMessage -Tool $depTool -NeededBy $cmdName
         if ($missingRoot) {
             $boot = New-TIBootstrapMatch -Tool $depTool -Platform $Platform -Config $Config
-            if ($null -eq $boot) { throw $missingRoot }
+            if ($null -eq $boot) { throw (New-TIError -Goal "Working out what '$cmdName' needs" -Problem $missingRoot -NextSteps (Get-TIMissingRootSteps -Tool $depTool -CommandName $cmdName) -ErrorId MissingDependency -Category ObjectNotFound -TargetObject $depTool.id) }
             $null = $addedToolIds.Add($depTool.id)
             $orderedSteps.Add((New-TIPlanStep -Order ($orderedSteps.Count + 1) -FitMatch $boot -CommandName @($depTool.commands)[0] -Platform $Platform -IsDependency $true))
             return
@@ -427,7 +469,10 @@ function New-TIPlan {
                 $warnings.Add("Dependency '$($depTool.name)' is only available in $($fit.AlternateScope) scope.")
                 $fit.AlternateMatches[0]
             } else {
-                throw "No fitting recipe found for required dependency '$DepId' on $($Platform.OS)/$($Platform.NativeArch)."
+                $old = Get-TIOldWindowsMessage -CommandName $DepId -Candidates @($depCand) -RequestedScope $DepScope -Platform $Platform -Config $Config
+                if (-not $old) { $old = Get-TIWindowsTypeMessage -Candidates @($depCand) -Platform $Platform }
+                if (-not $old) { $old = "None of its recipes fits $($Platform.OS) $($Platform.OSVersion) ($($Platform.NativeArch)) and your settings." }
+                throw (New-TIError -Goal "Working out what '$cmdName' needs" -Problem "Installing '$cmdName' needs $($depTool.name). $old" -NextSteps "See what its recipes need: (Get-TIRecipe -Id '$($depTool.id)').recipes", 'Check which package managers are allowed: Get-TIConfig -IncludePolicy', "Install $($depTool.name) from its own website" -ErrorId NoFittingRecipe -TargetObject $depTool.id)
             }
 
             foreach ($req in @($chosen.Recipe.requires)) {
@@ -454,6 +499,7 @@ function New-TIPlan {
             if ($null -eq $standIn) { $c; continue }
             if (Test-TICommandInstalled -CommandName $c) {
                 $planError = $failureNote = "$c is already on this machine."
+                $planSteps = @("Run $c in a new PowerShell window", "See which file it is: Get-Command $c")
                 continue
             }
             $standInNotes.Add("$c is not on this machine, and ToolInstall cannot install it. $($standIn.name) will be installed in its place.")
@@ -467,6 +513,7 @@ function New-TIPlan {
         if ($null -ne $typo) {
             $typoSuggestion = $typo
             $planError = "'$cmdName' looks like a typo for existing command '$($typo.Suggestion)'."
+            $planSteps = @("If you meant '$($typo.Suggestion)', run that", "If '$cmdName' is right, search for it: Find-TIRecipe -Query '$cmdName' -IncludeIndex")
             break
         }
 
@@ -480,6 +527,7 @@ function New-TIPlan {
         })
         if ($candidates.Count -eq 0) {
             $planError = "No recipe found for command '$cmdName'."
+            $planSteps = @("Check the spelling of '$cmdName'", "Search the package indexes: Find-TIRecipe -Query '$cmdName' -IncludeIndex", 'Get the newest catalog, which may have it: Update-TICatalog')
             break
         }
 
@@ -496,11 +544,15 @@ function New-TIPlan {
                 }
                 $planError = $missingRoot
                 $failureNote = $missingRoot
+                $planSteps = @(Get-TIMissingRootSteps -Tool $candidates[0].Tool -CommandName $cmdName)
                 break
             }
         }
 
         $fit = Select-TIFittingRecipes -CommandName $cmdName -Candidates $candidates -RequestedScope $requestedScope -RetryFailed:([bool]$ToolId) -Platform $Platform -Config $Config
+
+        $wrongType = @(Get-TIWindowsTypeMessage -Candidates $candidates -Platform $Platform)
+        if ($fit.Matches.Count -gt 0) { foreach ($w in $wrongType) { $warnings.Add($w) } }   # another tool fits; say why this one is not offered
 
         if ($fit.Matches.Count -eq 0) {
             if ($fit.ScopeFallbackAvailable) {
@@ -511,14 +563,21 @@ function New-TIPlan {
                     AlternateMatches = $fit.AlternateMatches
                 }
                 $planError = "No recipe for '$cmdName' supports scope '$requestedScope'. Available in '$($fit.AlternateScope)' scope."
+                $planSteps = @("Install it in that scope: Install-Tool '$(@($fit.AlternateMatches)[0].Tool.id)' -Scope $($fit.AlternateScope)")
             } else {
                 $planError = "No recipe for '$cmdName' fits $($Platform.OS) $($Platform.OSVersion) ($($Platform.NativeArch)) under current policy."
+                $planSteps = @("See what the recipes need: (Get-TIRecipe -Command '$cmdName').recipes", 'Check which package managers and sources are allowed: Get-TIConfig -IncludePolicy')
                 # A recipe held back by an earlier failure must say so; otherwise it looks like ToolInstall knows nothing.
                 $prior = @($candidates | ForEach-Object { $_.Tool.observations } | Where-Object {
                         $_.result -eq 'failed' -and $_.arch -eq $Platform.NativeArch -and $_.osVersion -eq $Platform.OSVersion
                     }) | Select-Object -Last 1
-                if ($prior) {
-                    $failureNote = "'$cmdName' is not offered because installing it failed here on $($prior.date): $($prior.error) To try again, remove that observation from $(Get-TILearnedCatalogPath)."
+                $old = Get-TIOldWindowsMessage -CommandName $cmdName -Candidates $candidates -RequestedScope $requestedScope -Platform $Platform -Config $Config
+                if ($old -or $wrongType.Count -gt 0) {
+                    $planError = $failureNote = (@($wrongType) + @($old) | Where-Object { $_ }) -join "`n"
+                    $planSteps = @("Look for another tool that does the same: Find-TIRecipe -Query '$cmdName'", $(if ($old) { 'Or update Windows: Settings > Windows Update' }))
+                } elseif ($prior) {
+                    $failureNote = "'$cmdName' is not offered because installing it failed here on $($prior.date): $(([string]$prior.error -split "`n")[0])"
+                    $planSteps = @("Install it anyway: Install-Tool '$($candidates[0].Tool.id)'", "Or forget the failure: remove its entry from '$(Get-TILearnedCatalogPath)'", 'See the saved details: Get-TIFailure')
                     $planError = $failureNote
                 }
             }
@@ -566,7 +625,8 @@ function New-TIPlan {
                 $null = $visiting.Remove($selectedMatch.Tool.id)
             }
         } catch {
-            $planError = $_.Exception.Message
+            $planError = Get-TIErrorProblem $_
+            $planSteps = @(Get-TIErrorSteps $_ -Default "See what the recipe needs: (Get-TIRecipe -Command '$cmdName').recipes")
             $failureNote = $planError   # the command is known; say why it is not offered
             break
         }
@@ -611,6 +671,7 @@ function New-TIPlan {
         CanProceed             = $canProceed
         Reason                 = $planError
         FailureNote            = $failureNote
+        NextSteps              = [string[]]@($planSteps | Where-Object { $_ })
         StandInNotes           = $standInNotes.ToArray()
     }
 }

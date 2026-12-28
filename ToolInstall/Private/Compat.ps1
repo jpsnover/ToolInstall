@@ -93,10 +93,10 @@ function Enable-TITls12 {
 }
 
 function Save-TIWebFile {
-    param([Parameter(Mandatory)][string]$Uri, [Parameter(Mandatory)][string]$OutFile)
+    param([Parameter(Mandatory)][string]$Uri, [Parameter(Mandatory)][string]$OutFile, [int]$TimeoutSec = 60, [int]$Tries = 3)
     Enable-TITls12
     $ProgressPreference = 'SilentlyContinue'   # the progress bar slows Windows PowerShell downloads badly
-    Invoke-WebRequest -Uri $Uri -OutFile $OutFile -TimeoutSec 60 -UseBasicParsing -ErrorAction Stop
+    Invoke-TIWithRetry "Downloading '$Uri'" { Invoke-WebRequest -Uri $Uri -OutFile $OutFile -TimeoutSec $TimeoutSec -UseBasicParsing -ErrorAction Stop } -Tries $Tries
 }
 
 function Write-TIUtf8File {
@@ -123,7 +123,7 @@ function Read-TIProfileFile {
     } else {
         # Not valid UTF-8 means some ANSI code page. Latin-1 maps every byte to itself, so it round-trips any of them.
         try { $null = [System.Text.UTF8Encoding]::new($false, $true).GetString($bytes) }
-        catch { $encoding = [System.Text.Encoding]::GetEncoding(28591) }
+        catch { Write-TIFallback "'$Path' is not valid UTF-8" 'Latin-1, which keeps every byte' $_; $encoding = [System.Text.Encoding]::GetEncoding(28591) }
     }
     $text = $encoding.GetString($bytes, $skip, $bytes.Length - $skip)
     $lines = @(if ($text.Length -gt 0) { ($text -replace '\r?\n\z', '') -split '\r?\n' })

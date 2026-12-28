@@ -29,9 +29,11 @@ function Write-Annotation([string]$Level, [string]$Title, [string]$Text) {
     if ($env:GITHUB_ACTIONS) { Write-Host "::$Level title=$Title::$($Text -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')" }
 }
 
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolInstall/Private/Errors.ps1')
+
 if ($PSCmdlet.ParameterSetName -eq 'Report') {
     $files = @(Get-ChildItem -Path $Report -Filter '*.json' -File)
-    if ($files.Count -eq 0) { throw "No result files in '$Report'." }
+    if ($files.Count -eq 0) { throw (New-TIError -Goal 'Making the report of the catalog installs' -Problem "There are no .json files in '$Report'." -NextSteps 'Look at the install jobs of this run: they write one file each', 'Check the download step in .github/workflows/catalog.yml') }
     $rows = @($files | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } | Sort-Object Id, Arch)
     $rows | Export-Csv -Path (Join-Path $Report 'catalog-results.csv')
     $bad = @($rows | Where-Object Result -eq 'Failed')
@@ -71,7 +73,7 @@ if ($PSCmdlet.ParameterSetName -eq 'One') {
 }
 
 if (-not $env:GITHUB_ACTIONS -and -not $Force) {
-    throw 'This installs and uninstalls real programs. Run it only on a throwaway machine, with -Force.'
+    throw (New-TIError -Goal 'Testing the catalog' -Problem 'This installs and uninstalls real programs, and this is not a GitHub Actions runner.' -NextSteps 'Run the "Catalog installs" workflow on GitHub', 'Or, on a machine that you can throw away, add -Force')
 }
 
 # Not worth, or not safe, installing on a shared runner.
@@ -86,7 +88,7 @@ $all = @(Get-TIRecipe | Sort-Object id -Unique)
 $Id = @($Id | Where-Object { $_ })
 if ($Id.Count -gt 0) {
     $unknown = @($Id | Where-Object { $_ -notin $all.id })
-    if ($unknown.Count -gt 0) { throw "Not in the catalog: $($unknown -join ', ')" }
+    if ($unknown.Count -gt 0) { throw (New-TIError -Goal "Testing $($Id -join ', ')" -Problem "Not in the catalog: $($unknown -join ', ')." -NextSteps 'See the ids that exist: Get-TIRecipe | Select-Object id, name') }
     $all = @($all | Where-Object { $_.id -in $Id })
 }
 $mine = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($i % $Of -eq $Shard) { $all[$i] } })
@@ -101,7 +103,7 @@ foreach ($p in 'winget', 'node', 'uv', 'dotnet') {
     }
 }
 foreach ($c in 'winget', 'npm', 'uv', 'dotnet') {
-    if (-not (Get-Command $c -CommandType Application -ErrorAction Ignore)) { Write-Annotation error "Missing $c" "$c could not be installed on this runner."; throw "$c is missing." }
+    if (-not (Get-Command $c -CommandType Application -ErrorAction Ignore)) { Write-Annotation error "Missing $c" "$c could not be installed on this runner."; throw (New-TIError -Goal 'Preparing this machine to test the catalog' -Problem "$c is still missing after installing it." -NextSteps 'Read the output of Install-Tool above', "Check whether a new PATH is needed: Get-Command $c") }
 }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "catalog-$PID"; $null = New-Item -ItemType Directory -Path $tmp -Force

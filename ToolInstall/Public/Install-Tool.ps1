@@ -60,9 +60,14 @@ function Install-Tool {
         [ValidateSet('CurrentUser', 'AllUsers')][string]$Scope
     )
 
+    begin {
+        $asked = 0
+        $failedIds = [System.Collections.Generic.List[string]]::new()
+    }
     process {
         Initialize-TICatalogIndex -OS (Get-TIPlatformInfo).OS
         foreach ($toolId in $Id) {
+            $asked++
             $toolId = $toolId.Trim()
             $standIn = if ($script:ToolIdIndex.ContainsKey($toolId)) { $null } else { Get-TIStandIn -CommandName $toolId }
             if ($standIn) {
@@ -74,7 +79,7 @@ function Install-Tool {
                     }
                     continue
                 }
-                Write-Warning "ToolInstall: $toolId is not on this machine, and ToolInstall cannot install it. Using $($standIn.name) in its place."
+                Write-TIFallback "$toolId is not on this machine, and ToolInstall cannot install it" "$($standIn.name)" -Show
                 $toolId = $standIn.id
             }
             if (-not $script:ToolIdIndex.ContainsKey($toolId)) {
@@ -88,7 +93,16 @@ function Install-Tool {
                 }
             }
             if (-not $script:ToolIdIndex.ContainsKey($toolId)) {
-                Write-Error -Message "ToolInstall: no catalog tool has the id '$toolId'.$hint" -Category ObjectNotFound -TargetObject $toolId -ErrorId 'ToolIdNotFound'
+                if (-not $hint) {
+                    $update = Find-TICatalogUpdate -Names $toolId
+                    if ($update -and @($update.Found).Count -gt 0) { $hint = " A newer catalog has it. Run Update-TICatalog to get it." }
+                    elseif ($update -and $update.Message) { $hint = " $($update.Message)" }
+                }
+                $failedIds.Add($toolId)
+                $next = if ($hint -match 'Update-TICatalog') { 'Get the newer catalog: Update-TICatalog'; "Then run: Install-Tool '$toolId'" }
+                        elseif ($providers.Count -gt 1) { "Install one of them, for example: Install-Tool '$($providers[0])'" }
+                        else { "Search for the right id: Find-TIRecipe -Query '$toolId' -IncludeIndex"; "See the ids that exist: Get-TIRecipe | Select-Object id, name" }
+                Write-Error -ErrorRecord (New-TIError -Goal "Installing '$toolId'" -Problem "There is no catalog tool with the id '$toolId'.$hint" -NextSteps $next -Category ObjectNotFound -TargetObject $toolId -ErrorId ToolIdNotFound)
                 continue
             }
 
@@ -112,9 +126,11 @@ function Install-Tool {
             try {
                 $res = Invoke-TI @faultArgs
             } catch {
-                $why = if ($script:LastFaultError) { $script:LastFaultError } else { $_.Exception.Message }
-                if ($script:LastFailure -and $script:LastFailure.reportable) { $why += "`nTo report this, run: Submit-TIIssue $($script:LastFailure.id)" }
-                Write-Error -Message "ToolInstall: '$($tool.id)' was not installed.`n$why" -Category NotInstalled -TargetObject $tool.id -ErrorId 'ToolInstallFailed'
+                $failedIds.Add($tool.id)
+                $why = if ($script:LastFaultError) { $script:LastFaultError } else { Get-TIErrorProblem $_ }
+                $next = @(Get-TIErrorSteps $_ -Default "See what was run: Get-TIHistory -Command '$(@($tool.commands)[0])' -Last 1")
+                if ($script:LastFailure -and $script:LastFailure.reportable) { $next += "Report it to the project: Submit-TIIssue $($script:LastFailure.id)" }
+                Write-Error -ErrorRecord (New-TIError -Goal "Installing $($tool.name) ('$($tool.id)')" -Problem $why -NextSteps $next -ErrorRecord $_ -Category NotInstalled -TargetObject $tool.id -ErrorId ToolInstallFailed)
                 continue
             }
             if ($res.PSObject.Properties['WhatIf'] -and $res.WhatIf) { continue }
@@ -129,6 +145,11 @@ function Install-Tool {
                 Path         = $res.Path
                 PendingSetup = @($res.StepResults | ForEach-Object { $_.Setup } | Where-Object { $_ -and $_.Result -in @('pending', 'failed') } | ForEach-Object { $_.Id })
             }
+        }
+    }
+    end {
+        if ($failedIds.Count -gt 0 -and $asked -gt 1) {
+            Write-TIProblem -Goal "Installing $asked tools" -Problem "$($failedIds.Count) of $asked were not installed: $($failedIds -join ', ')." -NextSteps 'Follow the steps in the error for each of them', "Then install only those: Install-Tool $($failedIds -join ', ')"
         }
     }
 }

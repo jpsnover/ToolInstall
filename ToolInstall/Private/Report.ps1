@@ -13,14 +13,7 @@ function Protect-TIReportText {
     $out = [regex]::Replace($Text, '\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07', '')
     $out = [regex]::Replace($out, '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '')
 
-    # Secrets first, before other replacements can split them.
-    $out = [regex]::Replace($out, '\b(gh[pousr]_|github_pat_|npm_|sk-|xox[abprs]-|glpat-|AKIA)[A-Za-z0-9_\-]{8,}', '<secret>')
-    $out = [regex]::Replace($out, '\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*', '<secret>')
-    $out = [regex]::Replace($out, '(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}', '$1 <secret>')
-    $out = [regex]::Replace($out, '(?i)([A-Za-z0-9_\-]*(?:password|passwd|secret|token|api[_-]?key)["'']?\s*[=:]\s*)("[^"]*"|''[^'']*''|[^\s&,;]+)', '$1<secret>')
-    $out = [regex]::Replace($out, '(?i)([a-z][a-z0-9+.\-]*://)[^/\s@]+@', '$1<secret>@')
-    # Query strings carry signatures and session keys, and are not needed to find a file.
-    $out = [regex]::Replace($out, '(?i)(https?://[^\s?"''<>]+)\?[^\s"''<>]+', '$1?<query>')
+    $out = Hide-TISecret -Text $out   # first, before other replacements can split a secret
     $out = [regex]::Replace($out, '[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}', '<email>')
     $out = [regex]::Replace($out, 'S-1-(5-21|12-1)(-\d+)+', '<sid>')
 
@@ -75,7 +68,7 @@ function Get-TIInstallerLogs {
     if ([string]::IsNullOrWhiteSpace($Directory) -or -not (Test-Path -LiteralPath $Directory)) { return '' }
     $parts = foreach ($f in @(Get-ChildItem -LiteralPath $Directory -Filter '*.log' -File -ErrorAction SilentlyContinue |
                 Where-Object { $_.LastWriteTimeUtc -ge $SinceUtc -and $_.Length -lt 5MB } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 3)) {
-        try { $all = (Read-TIProfileFile -Path $f.FullName).Lines -join "`n" } catch { continue }
+        try { $all = (Read-TIProfileFile -Path $f.FullName).Lines -join "`n" } catch { Write-TIFallback "Could not read the log '$($f.FullName)'" 'the other logs' $_; continue }
         "--- $($f.Name)"
         # Error lines can sit far above the end of a long MSI log.
         $errors = @($all -split "`n" | Where-Object { $_ -match '\[FAIL\]|\berror\b|Return value 3|0x8[0-9A-Fa-f]{7}' } | Select-Object -Last 15) -join "`n"
@@ -90,7 +83,7 @@ function Get-TICatalogInfo {
     # identifies the exact file even if someone forgot to raise its version.
     $path = Get-TIShippedCatalogPath
     $bundled = Join-Path (Join-Path $script:ModuleRoot 'Catalog') ([System.IO.Path]::GetFileName($path) -replace '^catalog-', '')
-    $hash = try { (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash.Substring(0, 12).ToLowerInvariant() } catch { 'unknown' }
+    $hash = try { (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash.Substring(0, 12).ToLowerInvariant() } catch { Write-TIFallback "Could not get the hash of '$path'" 'the word unknown' $_; 'unknown' }
     return [pscustomobject]@{
         Version      = if ($script:ShippedCatalogData.version) { [string]$script:ShippedCatalogData.version } else { 'unversioned' }
         Source       = if ($path -eq $bundled) { 'bundled' } else { 'updated' }
@@ -251,11 +244,11 @@ function New-TIFailure {
         }
         $dir = Get-TIFailureDir
         Write-TIJsonFile -Path (Join-Path $dir "$($record.id).json") -Data $record
-        @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File | Sort-Object Name -Descending | Select-Object -Skip 25) | Remove-Item -Force -ErrorAction SilentlyContinue
+        @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File | Sort-Object Name -Descending | Select-Object -Skip 25) | ForEach-Object { Remove-TITempItem $_.FullName }
         $script:LastFailure = [pscustomobject]$record
         return $script:LastFailure
     } catch {
-        Add-TITrace "Could not build a failure report: $($_.Exception.Message)"
+        Write-TIFallback 'Could not build a failure report' 'no report for this failure' $_
         return $null
     }
 }
@@ -266,7 +259,7 @@ function Read-TIFailures {
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
     $items = foreach ($f in (Get-ChildItem -LiteralPath $dir -Filter '*.json' -File | Sort-Object Name -Descending)) {
         try { Get-Content -LiteralPath $f.FullName -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
-        catch { Add-TITrace "Skipping unreadable failure report '$($f.Name)'." }
+        catch { Write-TIFallback "Could not read the failure report '$($f.Name)'" 'the other reports' $_ }
     }
     return @($items)
 }
@@ -276,7 +269,7 @@ function Set-TIFailureStatus {
     $Failure.status = $Status
     if ($Url) { $Failure.url = $Url }
     try { Write-TIJsonFile -Path (Join-Path (Get-TIFailureDir) "$($Failure.id).json") -Data $Failure }
-    catch { Add-TITrace "Could not update failure report: $($_.Exception.Message)" }
+    catch { Write-TIFallback 'Could not update failure report' 'the report with its old status' $_ }
 }
 
 function Get-TIIssueText {
@@ -295,7 +288,7 @@ function Find-TIExistingIssue {
         $r = Invoke-RestMethod -Uri "https://api.github.com/search/issues?q=$q" -TimeoutSec 10 -UseBasicParsing -ErrorAction Stop
         $hit = @($r.items | Where-Object { $_ }) | Select-Object -First 1
         if ($hit) { return [string]$hit.html_url }
-    } catch { Add-TITrace "Issue search failed: $($_.Exception.Message)" }
+    } catch { Write-TIFallback 'Issue search failed' 'filing without a check for duplicates' $_ }
     return $null
 }
 
@@ -333,20 +326,21 @@ function Publish-TIIssue {
         try {
             Write-TIUtf8File -Path $tmp -Text (Get-TIIssueText -Failure $Failure)
             $r = Invoke-TIProcess -FilePath (Resolve-TIMechanismExecutable 'gh') -Arguments @('issue', 'create', '--repo', $script:IssueRepository, '--title', $Failure.title, '--body-file', $tmp)
-        } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        } finally { Remove-TITempItem $tmp }
         if ($r.ExitCode -eq 0 -and "$($r.StdOut)" -match 'https://github\.com/\S+/issues/\d+') {
             & $adapter.WriteLine "ToolInstall: filed $($Matches[0])"
             return [pscustomobject]@{ Status = 'reported'; Url = $Matches[0] }
         }
-        & $adapter.WriteLine "ToolInstall: gh could not file the issue ($("$($r.StdErr)".Trim())). Opening the browser instead."
+        Write-TIFallback "gh could not file the issue (exit code $($r.ExitCode): $("$($r.StdErr)".Trim()))" 'GitHub in the browser' -Show
     }
     $link = Get-TIIssueUrl -Failure $Failure
+    $copied = $true
     if ($null -ne $script:OpenUrlOverride) { $null = & $script:OpenUrlOverride $link.Url }
     else {
-        if (-not $link.Complete) { try { Set-Clipboard -Value ([string]$Failure.detail) -ErrorAction Stop } catch { Add-TITrace "Clipboard: $($_.Exception.Message)" } }
-        try { Start-Process $link.Url -ErrorAction Stop } catch { & $adapter.WriteLine "ToolInstall: could not open a browser. Open this address yourself:`n$($link.Url)" }
+        if (-not $link.Complete) { try { Set-Clipboard -Value ([string]$Failure.detail) -ErrorAction Stop } catch { $copied = $false; Write-TIFallback 'Could not copy the details to the clipboard' 'the report without its logs; Get-TIFailure shows them' $_ -Show } }
+        try { Start-Process $link.Url -ErrorAction Stop } catch { Write-TIFallback 'Could not open a browser' 'showing the address, to open by hand' $_; & $adapter.WriteLine "ToolInstall: could not open a browser. Open this address yourself:`n$($link.Url)" }
     }
-    if (-not $link.Complete) { & $adapter.WriteLine 'ToolInstall: the output and logs did not fit in the link. They are on your clipboard: paste them at the end of the issue.' }
+    if (-not $link.Complete -and $copied) { & $adapter.WriteLine 'ToolInstall: the output and logs did not fit in the link. They are on your clipboard: paste them at the end of the issue.' }
     & $adapter.WriteLine 'ToolInstall: press Submit on the GitHub page to file the issue.'
     return [pscustomobject]@{ Status = 'opened'; Url = $null }
 }
@@ -394,5 +388,5 @@ function Request-TIIssueReport {
                 & $adapter.WriteLine 'ToolInstall: it will not ask again. Submit-TIIssue still works; Set-TIConfig -IssueReports Prompt turns this back on.'
             }
         }
-    } catch { Add-TITrace "Issue report failed: $($_.Exception.Message)" }
+    } catch { Write-TIFallback 'Issue report failed' 'the saved failure, which Submit-TIIssue can file later' $_ -Show }
 }

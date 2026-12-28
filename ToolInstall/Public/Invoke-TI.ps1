@@ -53,6 +53,7 @@ function Invoke-TI {
         # Set by Install-Tool: install exactly this catalog tool; the caller has already consented.
         [Parameter(DontShow)][string]$ApprovedToolId
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     Initialize-TIHandlerState
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -62,16 +63,30 @@ function Invoke-TI {
 
     $throwNotFound = {
         param([string]$Term)
-        throw [System.Management.Automation.CommandNotFoundException]::new(
-            "The term '$Term' is not recognized as a name of a cmdlet, function, script file, or executable program."
-        )
+        # The reason and the steps come from what was recorded last, or from the plan.
+        $reason = if ($script:LastProblemShown) { 'ToolInstall could not install it. The warning above says why.' } else { $script:LastFaultError }
+        $steps = if (@($script:LastFaultSteps).Count -gt 0) { $script:LastFaultSteps } elseif ($plan) { $plan.NextSteps } else { @() }
+        throw (New-TINotFoundError -Term $Term -Reason $reason -NextSteps $steps -Decision $script:LastFaultDecision)
+    }
+    $script:LastFaultSteps = @()
+    $script:LastProblemShown = $false
+    $script:LastFaultDecision = $null
+    $plan = $null
+
+    # Install-Tool reports a failure itself, once. Everyone else gets a warning first, because the error that ends the
+    # command comes only after the offer to report it.
+    $tellProblem = {
+        param([string]$Goal, [string]$Problem, [string[]]$Steps)
+        if ($ApprovedToolId) { $script:LastFaultSteps = $Steps; Write-TILog -Level ERROR -Message "${Goal}: $Problem" }
+        else { Write-TIProblem -Goal $Goal -Problem $Problem -NextSteps $Steps }
     }
 
     # Loop protection: reject immediately if command is already in flight on this runspace
     foreach ($inFlight in $script:InFlightStack) {
         if ($inFlight.Equals($normName, [System.StringComparison]::OrdinalIgnoreCase)) {
             $sw.Stop()
-            Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage 'Fault loop detected: command already in flight.' -DurationMs ([int]$sw.ElapsedMilliseconds)
+            Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage "'$normName' is already being installed in this window, and that install needs it (a loop)." -DurationMs ([int]$sw.ElapsedMilliseconds)
+            $script:LastFaultSteps = @("Install it by itself, in a new window: Install-Tool '$normName'", "See what the recipe needs: (Get-TIRecipe -Command '$normName').recipes.requires")
             & $throwNotFound $Name
         }
     }
@@ -81,12 +96,19 @@ function Invoke-TI {
 
     if ($Depth -gt $cfg.MaxDepth) {
         $sw.Stop()
-        Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage "Exceeded MaxDepth ($($cfg.MaxDepth))." -DurationMs ([int]$sw.ElapsedMilliseconds)
+        Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage "The tools that it needs go more than $($cfg.MaxDepth) levels deep (MaxDepth)." -DurationMs ([int]$sw.ElapsedMilliseconds)
+        $script:LastFaultSteps = @("Install it by itself: Install-Tool '$normName'", "Allow more levels: Set-TIConfig -MaxDepth $($cfg.MaxDepth + 5)")
         & $throwNotFound $Name
     }
 
     # Warn if another module overwrote CommandNotFoundAction
     $null = Test-TIHandlerContention
+
+    # A newer catalog may know a command that this one lacks. Ask first, so that everything below uses the new one.
+    if (-not $ApprovedToolId -and $Depth -eq 0 -and -not $WhatIfPreference -and
+        -not ($null -ne $script:CachedNeverFaultSet -and $script:CachedNeverFaultSet.Contains($normName))) {
+        $null = Request-TICatalogUpdate -Commands $allCmds -Config $cfg
+    }
 
     # Check NeverFault / policy DenyCommands. Naming a tool to Install-Tool overrides the user's own NeverFault
     # list, but never machine policy, which covers every command the tool provides.
@@ -100,7 +122,8 @@ function Invoke-TI {
     }
     if ($blocked) {
         $sw.Stop()
-        Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage 'Command is in NeverFault or enterprise DenyCommands.' -DurationMs ([int]$sw.ElapsedMilliseconds)
+        Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Decision 'Blocked' -Result 'Blocked' -ErrorMessage "'$normName' is on a list of commands that ToolInstall must not install: NeverFault in your settings, or DenyCommands in machine policy ($(Get-TIPolicyPath))." -DurationMs ([int]$sw.ElapsedMilliseconds)
+        $script:LastFaultSteps = @('See both lists: Get-TIConfig -IncludePolicy | Select-Object NeverFault, PolicyDenyCommands', "If it is in NeverFault, take it off: Set-TIConfig -RemoveNeverFault '$normName'", 'If policy forbids it, ask whoever manages this PC')
         & $throwNotFound $Name
     }
 
@@ -128,7 +151,6 @@ function Invoke-TI {
 
     $script:InFlightStack.Push($normName)
     $commandsRun = [System.Collections.Generic.List[object]]::new()
-    $plan = $null
     $consentMode = 'None'
 
     try {
@@ -160,7 +182,7 @@ function Invoke-TI {
             # Scope fallback: never widen silently; explicitly offer the alternate scope
             if ($null -ne $plan.ScopeFallback) {
                 if ($ApprovedToolId -and -not $PSBoundParameters.ContainsKey('Scope')) {
-                    Write-Warning "ToolInstall: '$ApprovedToolId' does not support $requestedScope scope; using $($plan.ScopeFallback.AlternateScope)."
+                    Write-TIFallback "'$ApprovedToolId' does not support $requestedScope scope" "$($plan.ScopeFallback.AlternateScope) scope" -Show
                     $requestedScope = $plan.ScopeFallback.AlternateScope
                     $PSBoundParameters['Scope'] = $requestedScope   # fall back once only
                     continue
@@ -183,10 +205,6 @@ function Invoke-TI {
 
             if (-not $plan.CanProceed) {
                 $sw.Stop()
-                if ($plan.FailureNote -and -not $ApprovedToolId -and (Test-TIInteractive)) {
-                    $adapter = Get-TIConsoleAdapter
-                    & $adapter.WriteLine "ToolInstall: $($plan.FailureNote)"
-                }
                 Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -Decision 'NotFound' -Result 'Failed' -ErrorMessage $plan.Reason -DurationMs ([int]$sw.ElapsedMilliseconds)
                 & $throwNotFound $Name
             }
@@ -266,6 +284,7 @@ function Invoke-TI {
             $beforeSnap = Get-TIRegistryPathSnapshot
             $installRes = $null
             $retried = $false
+            $downloadRetried = $false
 
             while ($true) {
                 if ($step.Mechanism -eq 'preinstalled') {
@@ -292,6 +311,11 @@ function Invoke-TI {
                 if ($installRes.PSObject.Properties['Cancelled'] -and $installRes.Cancelled) { break }
                 if ($installRes.PSObject.Properties['Refused'] -and $installRes.Refused) { break }
                 if ($installRes.PSObject.Properties['NotStarted'] -and $installRes.NotStarted) { break }
+                if ($step.Mechanism -eq 'winget' -and $installRes.ExitCode -eq -1978335224 -and -not $downloadRetried) {   # 0x8a150008
+                    $downloadRetried = $true
+                    Write-TIFallback "The download of '$($step.ToolName)' failed (0x8a150008)" 'a second try'
+                    continue
+                }
 
                 # Check for undeclared missing dependency in stderr; retry once if resolved
                 if (-not $retried -and $step.Mechanism -ne 'winget-bootstrap' -and $Depth -lt $cfg.MaxDepth) {
@@ -303,7 +327,7 @@ function Invoke-TI {
                             if ($ApprovedToolId) {
                                 # Prior consent covers what the named tool needs, but only an unambiguous catalog entry.
                                 $providers = @(if ($script:CommandIndex.ContainsKey($missingDep)) { $script:CommandIndex[$missingDep] })
-                                if ($providers.Count -ne 1) { throw "No single catalog tool provides '$missingDep'." }
+                                if ($providers.Count -ne 1) { throw (New-TIError -Goal "Installing '$missingDep', which '$($step.ToolName)' needs" -Problem "$($providers.Count) catalog tools provide '$missingDep', so it is not clear which one to install." -NextSteps "Install one of them first: Get-TIRecipe -Command '$missingDep'") }
                                 $depArgs['ApprovedToolId'] = $providers[0].id
                             }
                             $depRes = Invoke-TI @depArgs
@@ -312,6 +336,7 @@ function Invoke-TI {
                             }
                             continue
                         } catch {
+                            Write-TIFallback "Could not install '$missingDep', which '$($step.ToolName)' needs" 'reporting the first failure' $_
                             # Nested dependency failed or declined; fall through to step failure
                         }
                     }
@@ -326,7 +351,7 @@ function Invoke-TI {
                 # Declining UAC is the user's answer, not evidence against the recipe: record no failed observation.
                 $sw.Stop()
                 Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Cancelled' -CommandsRun $commandsRun.ToArray() -Result 'Cancelled' -ErrorMessage "Elevation declined for '$($step.ToolName)'." -DurationMs ([int]$sw.ElapsedMilliseconds)
-                Write-Warning "ToolInstall: elevation was declined, so '$($step.ToolName)' was not installed."
+                & $tellProblem "Installing $($step.ToolName)" 'Windows asked for administrator permission, and it was declined.' @("Run '$normName' again and answer Yes when Windows asks", 'Or ask an administrator of this PC to install it')
                 & $throwNotFound $Name
             }
 
@@ -334,7 +359,7 @@ function Invoke-TI {
                 # Refusing to elevate a user-writable binary says nothing about the recipe either.
                 $sw.Stop()
                 Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Blocked' -ErrorMessage $installRes.StdErr -DurationMs ([int]$sw.ElapsedMilliseconds)
-                Write-Warning "ToolInstall: $($installRes.StdErr)"
+                & $tellProblem "Installing $($step.ToolName) as administrator" $installRes.StdErr @("Open PowerShell as administrator and run: Install-Tool '$($step.ToolId)'")
                 & $throwNotFound $Name
             }
 
@@ -346,7 +371,7 @@ function Invoke-TI {
                 $probe = Find-TIBinary -CommandName $step.Command -Recipe $step.Recipe -Scope $step.Scope -RegistryDiffDirs $regDiffDirs
                 if ($null -ne $probe -and (Invoke-TIVerifyCommand -Tool $step.Tool -BinaryPath $probe.Path -PlannedArch $step.Arch -Platform $plat).Passed) {
                     if ($installRes.ExitCode -eq -2147467260) {
-                        Write-Warning "ToolInstall: winget reported that it was aborted, but '$($step.ToolName)' is installed and passes its check. Continuing."
+                        Write-TIFallback "winget reported that it was aborted (exit code $($installRes.ExitCode)) while installing '$($step.ToolName)'" 'the installed tool, which passes its check' -Show
                     } else { Write-Verbose "'$($step.ToolName)' was already installed." }
                     $installRes.ExitCode = 0
                 }
@@ -361,13 +386,23 @@ function Invoke-TI {
                 $notRecipeFault = switch ($installRes.ExitCode) {
                     -1978335107 { "winget will not install '$($step.ToolName)' for the current user from an administrator terminal. Run '$normName' in a non-administrator terminal." }   # 0x8a15007d
                     -1978335215 { "The download for '$($step.ToolName)' does not match the checksum in winget's manifest, so it was not installed. This usually means the publisher replaced the file and winget has not caught up. Try again later, or choose another provider if there is one." }   # 0x8a150011
-                    -1978335224 { "The download for '$($step.ToolName)' failed. Check the network and try again." }   # 0x8a150008
+                    -1978335224 { "The download for '$($step.ToolName)' failed twice (0x8a150008)." }   # 0x8a150008
+                    { $_ -in @(-1978335216, -1978334957) } {   # 0x8a150010 no installer fits, 0x8a150113 the installer refused this system
+                        "winget has no installer for '$($step.ToolName)' that works on this PC (Windows $($plat.OSVersion), $($plat.NativeArch)). It may need a newer version of Windows, or another edition or processor type."
+                    }
                 }
             }
             if ($notRecipeFault) {
                 $sw.Stop()
                 Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Blocked' -ErrorMessage $notRecipeFault -DurationMs ([int]$sw.ElapsedMilliseconds)
-                Write-Warning "ToolInstall: $notRecipeFault"
+                $faultSteps = switch ($installRes.ExitCode) {
+                    -1978335107 { "Open a normal PowerShell window and run: Install-Tool '$($step.ToolId)'" }
+                    -1978335215 { 'See whether another tool does the same: Find-TIRecipe -Query ' + "'$normName'"; "Or wait until winget has the new file, usually within a few days, and run: Install-Tool '$($step.ToolId)'" }
+                    -1978335224 { 'Check the connection: Test-NetConnection cdn.winget.microsoft.com -Port 443'; 'Refresh the package list: winget source update'; "Then run: Install-Tool '$($step.ToolId)'" }
+                    { $_ -in @(-1978335216, -1978334957) } { "See what the package needs: winget show --id $($step.Package) --exact"; "Look for another tool that does the same: Find-TIRecipe -Query '$normName'" }
+                    default { "Check that it starts: $($step.Mechanism) --version"; "See what was run: Get-TIHistory -Command '$normName' -Last 1" }
+                }
+                & $tellProblem "Installing $($step.ToolName) ($($step.Mechanism) $($step.Package))" $notRecipeFault $faultSteps
                 $kind = if ($installRes.PSObject.Properties['NotStarted'] -and $installRes.NotStarted) { 'start' } else { 'install' }
                 & $offerReport (New-TIFailure -Kind $kind -Message $notRecipeFault -Command $normName -Step $step -Plan $plan -InstallResult $installRes -CommandsRun $commandsRun.ToArray() -SinceUtc $stepStart)
                 & $throwNotFound $Name
@@ -378,7 +413,9 @@ function Invoke-TI {
                 $null = Add-TIObservation -Tool $step.Tool -Recipe $step.Recipe -Result 'failed' -Scope $step.Scope -ErrorMessage $errMsg
                 $sw.Stop()
                 Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Approved' -CommandsRun $commandsRun.ToArray() -Result 'Failed' -ErrorMessage $errMsg -DurationMs ([int]$sw.ElapsedMilliseconds)
-                Write-Warning "ToolInstall: $errMsg"
+                $shown = if ($cmdSpec.FilePath) { "$([System.IO.Path]::GetFileNameWithoutExtension($cmdSpec.FilePath)) $($cmdSpec.Arguments -join ' ')" } else { "$($step.Mechanism) $($step.Package)" }
+                if ($step.Mechanism -eq 'winget-bootstrap') { $shown = $cmdSpec.DisplayCommand }
+                & $tellProblem "Installing $($step.ToolName) ($($step.Mechanism) $($step.Package))" $errMsg @("Run it yourself and read all of its output: $shown", "See the saved details: Get-TIFailure", "After fixing the cause, run: Install-Tool '$($step.ToolId)'")
                 & $offerReport (New-TIFailure -Kind install -Message $errMsg -Command $normName -Step $step -Plan $plan -InstallResult $installRes -CommandsRun $commandsRun.ToArray() -SinceUtc $stepStart)
                 & $throwNotFound $Name
             }
@@ -408,7 +445,7 @@ function Invoke-TI {
 
             if (-not $verifyRes.Passed) {
                 $null = Add-TIObservation -Tool $step.Tool -Recipe $step.Recipe -Result 'failed' -Scope $step.Scope -BinArch $verifyRes.BinArch -Location $binPath -PathAdded $addedSessionDirs -Runtime $verifyRes.Runtime -ErrorMessage $verifyRes.Error
-                Write-Warning "ToolInstall: Verification failed for '$($step.ToolName)': $($verifyRes.Error)"
+                & $tellProblem "Checking $($step.ToolName) after installing it" "It did not pass its check. $($verifyRes.Error)" @("Open a new window and run it: $($step.Command)", 'See the saved details: Get-TIFailure', "If it does not work, remove it with $($step.Mechanism) (package $($step.Package)) and install it from its own website")
 
                 # Offer to uninstall via the same package manager if interactive
                 if (-not $ApprovedToolId -and (Test-TIInteractive) -and $step.Mechanism -ne 'preinstalled' -and $step.Mechanism -ne 'url') {
@@ -521,7 +558,8 @@ function Invoke-TI {
         $unexpected = $_
         Write-TIAuditEntry -Command $normName -AdditionalCommands $normPeers -Plan $plan -ConsentMode $consentMode -Decision 'Error' -CommandsRun $commandsRun.ToArray() -Result 'Error' -ErrorMessage $unexpected.Exception.Message -DurationMs ([int]$sw.ElapsedMilliseconds)
         & $offerReport (New-TIFailure -Kind internal -Command $normName -Message $unexpected.Exception.Message -Plan $plan -CommandsRun $commandsRun.ToArray() -ErrorRecord $unexpected)
-        throw $unexpected
+        if ($unexpected.Exception.Data['ToolInstallProblem']) { throw }   # it has the four parts already
+        throw (New-TIError -Goal "Finding and installing '$Name'" -Problem "Something unexpected went wrong: $($unexpected.Exception.Message)" -NextSteps "Read the details: Get-TIHistory -Command '$normName' -Last 1", 'Report it, because this is probably a mistake in ToolInstall: Submit-TIIssue', 'Until then, install the tool from its own website' -ErrorRecord $unexpected -ErrorId Unexpected)
     } finally {
         if ($script:InFlightStack.Count -gt 0) {
             $null = $script:InFlightStack.Pop()

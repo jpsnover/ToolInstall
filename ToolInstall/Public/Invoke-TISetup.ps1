@@ -41,12 +41,13 @@ function Invoke-TISetup {
         [string[]]$Step,
         [switch]$Force
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     Initialize-TICatalogIndex
     $norm = (Normalize-TICommandName -Name $Name).ToLowerInvariant()
     $tool = if ($script:CommandIndex.ContainsKey($norm)) { @($script:CommandIndex[$norm])[0] }
             elseif ($script:ToolIdIndex.ContainsKey($norm)) { $script:ToolIdIndex[$norm] }
-            else { throw "No catalog tool provides '$Name'." }
+            else { throw (New-TIError -Goal "Finding the setup steps of '$Name'" -Problem "No catalog tool has the command or id '$Name'." -NextSteps "Search for the right name: Find-TIRecipe -Query '$Name'", 'Get the newest catalog, which may have it: Update-TICatalog' -Category ObjectNotFound -TargetObject $Name -ErrorId ToolIdNotFound) }
 
     $steps = @(Get-TIToolSetupSteps -Tool $tool)
     if ($Step) { $steps = @($steps | Where-Object { $_.id -in $Step }) }

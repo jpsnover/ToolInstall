@@ -82,11 +82,12 @@ function Register-TIResolver {
         [ValidateSet('Catalog', 'Index', 'Llm', 'Custom')][string]$Trust = 'Custom',
         [switch]$Force
     )
+    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
 
     Initialize-TIResolvers
 
     if ($script:CustomResolvers.Contains($Name) -and -not $Force) {
-        throw "Resolver '$Name' is already registered. Use -Force to replace it."
+        throw (New-TIError -Goal "Registering the resolver '$Name'" -Problem "A resolver with the name '$Name' is already registered." -NextSteps 'To replace it, add -Force', 'To keep both, use another -Name' -ErrorId ResolverExists -Category ResourceExists -TargetObject $Name)
     }
 
     $targetSb = if ($PSCmdlet.ParameterSetName -eq 'LlmAdapter') {

@@ -47,6 +47,7 @@ function Get-TIRegistryPathSnapshot {
                 $k.Dispose()
             }
         } catch {
+            Write-TIFallback "Could not read PATH from the registry key '$SubKey'" 'an empty list' $_
             return @()
         }
     }
@@ -100,7 +101,7 @@ function Invoke-TIExternalProbe {
             return (($out | Out-String).Trim())
         }
     } catch {
-        Add-TITrace "External probe '$FilePath' failed: $($_.Exception.Message)"
+        Write-TIFallback "External probe '$FilePath' failed" 'the other ways to find the tool' $_
     } finally {
         $script:BypassHandler = $prevBypass
     }
@@ -200,7 +201,7 @@ function Search-TIDirectoryBounded {
                 foreach ($sub in [System.IO.Directory]::EnumerateDirectories($item.Dir)) {
                     $queue.Enqueue([pscustomobject]@{ Dir = $sub; Depth = ($item.Depth + 1) })
                 }
-            } catch { }
+            } catch { Write-TIFallback "Could not list '$($item.Dir)'" 'the other folders' $_ }
         }
     }
     return $null
@@ -420,7 +421,7 @@ function Add-TIPersistentPath {
             $key.Dispose()
         }
     } catch {
-        Add-TITrace "Failed persisting user Path: $($_.Exception.Message)"
+        Write-TIFallback 'Failed persisting user Path' 'PATH in this window only' $_ -Show
     }
 
     return $persisted.ToArray()
@@ -464,7 +465,7 @@ function Apply-TIRecipeEnvironment {
                 $script:BypassHandler = $prevBypass
             }
         } catch {
-            Add-TITrace "sessionInit '$initCmd' failed: $($_.Exception.Message)"
+            Write-TIFallback "sessionInit '$initCmd' failed" 'the tool without its shell setup' $_ -Show
         }
     }
 
@@ -481,6 +482,6 @@ function Initialize-TILearnedSessionPaths {
             $null = Add-TISessionPath -Directories $dirs
         }
     } catch {
-        Add-TITrace "Initialize-TILearnedSessionPaths error: $($_.Exception.Message)"
+        Write-TIFallback 'Initialize-TILearnedSessionPaths error' 'PATH as it is' $_
     }
 }

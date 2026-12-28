@@ -5,7 +5,8 @@
 [CmdletBinding()]
 param([string]$Output = 'Normal')
 $pester = Get-Module -ListAvailable Pester | Where-Object { $_.Version.Major -eq 5 } | Sort-Object Version -Descending | Select-Object -First 1
-if (-not $pester) { throw 'Pester 5.x is required: Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser' }
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolInstall/Private/Errors.ps1')
+if (-not $pester) { throw (New-TIError -Goal 'Running the tests' -Problem "Pester 5 is not installed. Found: $(@(Get-Module -ListAvailable Pester | ForEach-Object { $_.Version }) -join ', ')." -NextSteps 'Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser') }
 Import-Module $pester.Path -Force
 $cfg = New-PesterConfiguration
 $cfg.Run.Path = $PSScriptRoot
