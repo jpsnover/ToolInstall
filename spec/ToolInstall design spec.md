@@ -46,7 +46,7 @@ That split is forced by how the engine calls the handler. The behaviors below we
 | Exceptions thrown in the handler are swallowed | The handler cannot report errors; the shim reports them, and the module keeps its own trace log |
 | All handlers for a pipeline fire before any stage runs | `a \| b` with two missing tools yields two shims; the first shim to run plans both |
 | The handler fires for `./tool`, `/path/tool` and `tool.exe` | Skip names containing a path separator; strip a trailing `.exe` before lookup |
-| `CommandOrigin` is `Runspace` for statements typed at the prompt, including `foreach` and `if` bodies; it is `Internal` inside scriptblocks, functions and script files | Default policy faults on `Runspace` only; scripts opt in |
+| `CommandOrigin` is `Runspace` for statements typed at the prompt, including `foreach` and `if` bodies; it is `Internal` inside scriptblocks, functions and script files | Default policy faults on `Runspace`, and on `Internal` when the call stack holds only scripts and functions that the user runs |
 | The shim is named `LookupHandlerReplacementFor<<git>>`; `$MyInvocation.InvocationName` is still `git` | Read the command name from `InvocationName` or bake it into the shim |
 | `GetNewClosure()` rebinds the shim to a new dynamic module | Build the shim bound to the ToolInstall module, or `$script:` state is lost |
 | The handler is one delegate slot, not a list | Save the previous handler, call it first, restore it in the module’s `OnRemove`; warn if another module overwrites the slot |
@@ -385,7 +385,7 @@ State-changing commands support `-WhatIf` and `-Confirm`. `Resolve-TI` returns o
 | `AutoConsent` | `Off` | `Off`, `CurrentUser` or `AllUsers`; turns on the veto window and sets the scope it installs into |
 | `AutoConsentDelaySeconds` | `10` | Length of the veto window; 0 is rejected |
 | `AutoConsentTrust` | `Catalog` | Recipes allowed to proceed on the timer: `Catalog`, `Index` or `Any` |
-| `FaultOrigin` | `Runspace` | `Runspace` faults on typed commands only; `Any` includes scripts and functions |
+| `FaultOrigin` | `Script` | `Script` faults on typed commands and in scripts and functions run from the prompt, not in modules, the prompt function, tab completion, event actions, a loading profile or `pwsh -File`; `Runspace` on typed commands only; `Any` everywhere |
 | `Mechanisms` | Per OS, for example `winget, scoop, npm, uv, dotnet-tool` | Allowed mechanisms and their preference order |
 | `Resolvers` | `Shipped, Learned, Index, Llm` | Resolver chain; removing `Llm` or `Index` narrows it |
 | `LlmArguments` | `false` | Whether arguments may be sent to the LLM resolver |

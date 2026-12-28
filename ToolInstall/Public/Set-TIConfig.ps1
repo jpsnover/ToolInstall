@@ -19,8 +19,14 @@ function Set-TIConfig {
         catalog. Index also allows packages found by a search. Any also allows those proposed by a language
         model or by your own resolver.
     .PARAMETER FaultOrigin
-        Runspace, the initial setting, reacts only to commands typed at the prompt. Any also reacts to
-        missing commands inside scripts and functions.
+        Where a missing command must be for ToolInstall to react.
+
+        - Script, the initial setting: typed at the prompt, or in a script or function that you run there.
+          Not in modules, the prompt function, tab completion, event actions or a profile that is loading,
+          because those often only try whether a command exists. Also not when PowerShell was started just
+          to run a script, as with pwsh -File or a scheduled task.
+        - Runspace: only typed at the prompt.
+        - Any: everywhere.
     .PARAMETER Mechanisms
         The install methods that may be used. This replaces the whole list. On Windows the initial list is
         winget, scoop, npm, uv, dotnet-tool, cargo.
@@ -120,7 +126,7 @@ function Set-TIConfig {
         [ValidateSet('Off', 'CurrentUser', 'AllUsers')][string]$AutoConsent,
         [int]$AutoConsentDelaySeconds,
         [ValidateSet('Catalog', 'Index', 'Any')][string]$AutoConsentTrust,
-        [ValidateSet('Runspace', 'Any')][string]$FaultOrigin,
+        [ValidateSet('Script', 'Runspace', 'Any')][string]$FaultOrigin,
         [string[]]$Mechanisms,
         [string[]]$Resolvers,
         [bool]$LlmArguments,
@@ -138,7 +144,8 @@ function Set-TIConfig {
         [ValidateSet('Weekly', 'Off')][string]$UpdateNotices,
         [switch]$Reset
     )
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
 
     if ($PSBoundParameters.ContainsKey('AutoConsentDelaySeconds') -and $AutoConsentDelaySeconds -le 0) {
         throw (New-TIError -Goal 'Changing the settings of ToolInstall' -Problem "-AutoConsentDelaySeconds is $AutoConsentDelaySeconds. It must be 1 or more, so that there is time to stop an install." -NextSteps 'Give a number of seconds, for example: Set-TIConfig -AutoConsentDelaySeconds 10', 'To install without waiting, use Install-Tool' -ErrorId OutOfRange -Category InvalidArgument -TargetObject $AutoConsentDelaySeconds -ExceptionType ([System.ArgumentOutOfRangeException]))

@@ -5,7 +5,7 @@ function Get-TIRecipe {
     .DESCRIPTION
         Returns the catalog entries that match every filter you give, sorted by id. Without filters it
         returns the whole catalog. All filters need the exact value, but case does not matter and wildcards
-        are not supported. To search for part of a name, use Find-TIRecipe.
+        are not supported. To search for part of a name, or with wildcards, use Find-TIRecipe.
     .PARAMETER Command
         The command you would type, such as rg. More than one tool can provide the same command.
     .PARAMETER Id

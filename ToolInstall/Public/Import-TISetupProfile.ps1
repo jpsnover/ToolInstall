@@ -28,7 +28,8 @@ function Import-TISetupProfile {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory, Position = 0)][string]$Path, [switch]$Replace)
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
     try { $doc = ConvertFrom-TIJsonHashtable -Json (Get-Content -LiteralPath $Path -Raw -Encoding utf8 -ErrorAction Stop) }
     catch { throw (New-TIError -Goal "Importing setup answers from '$Path'" -Problem "The file could not be read as JSON. $(Get-TIErrorProblem $_)" -NextSteps "Check that it exists: Test-Path '$Path'", 'Make a new file on the other PC: Export-TISetupProfile' -ErrorRecord $_ -ErrorId ProfileUnreadable -Category ReadError -TargetObject $Path) }
     if ($doc.kind -ne 'ToolInstallSetupProfile' -or $doc.answers -isnot [System.Collections.IDictionary]) {

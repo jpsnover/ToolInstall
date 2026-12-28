@@ -83,7 +83,7 @@ Command names now use `TI`: `Enable-ToolFault` is `Enable-TI`, for example. `Ins
 ## Install tools by name
 
 ```powershell
-Find-TIRecipe kube                              # search the catalog
+Find-TIRecipe kube                              # search the catalog; kube* finds what starts with kube
 Install-Tool ripgrep, jq, gh                    # install by id, with whatever they need
 Install-Tool powershell -Scope AllUsers -WhatIf # see what would happen
 ```
@@ -171,7 +171,12 @@ PowerShell 7 puts an error that comes from a script on one line. To see it laid 
   name, and what they need, with no ToolInstall prompt, in scripts too. Machine policy still applies.
 - Auto-consent (`Set-TIConfig -AutoConsent CurrentUser`) is a 10-second veto window, not unattended mode: Enter installs
   at once, and any other key opens the full prompt. By default it never applies to recipes an LLM proposed.
-- Faults fire only for commands typed at the prompt, never inside scripts, unless you opt in.
+- Faults fire for commands that you type, and in scripts and functions that you run from the prompt. They do not fire in
+  modules, the prompt function, tab completion, event actions or a loading profile, nor when PowerShell was started just
+  to run a script (`pwsh -File`, scheduled tasks). `Set-TIConfig -FaultOrigin Runspace` limits them to what you type;
+  `Any` allows them everywhere.
+- If you say no in a script, the script goes on with its next line, as PowerShell does for any missing command. In a
+  pipeline, or with `$ErrorActionPreference = 'Stop'`, it ends there.
 - Names within edit distance 2 of an existing command are treated as typos and never installed.
 - Only command names and platform facts are ever sent to an LLM resolver; arguments are not.
 - Faults in non-interactive sessions never install unless machine policy allows it from an allowlist.

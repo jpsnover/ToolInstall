@@ -41,7 +41,8 @@ function Set-TISetupProfile {
         [Parameter(Mandatory, ParameterSetName = 'Remove')][string[]]$Remove,
         [Parameter(ParameterSetName = 'Set')][switch]$Replace
     )
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
 
     $data = if ($Replace) { @{} } else { Get-TISetupProfileData }
     if ($PSCmdlet.ParameterSetName -eq 'Remove') {

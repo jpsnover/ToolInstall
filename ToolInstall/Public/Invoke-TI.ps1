@@ -53,7 +53,8 @@ function Invoke-TI {
         # Set by Install-Tool: install exactly this catalog tool; the caller has already consented.
         [Parameter(DontShow)][string]$ApprovedToolId
     )
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
 
     Initialize-TIHandlerState
     $sw = [System.Diagnostics.Stopwatch]::StartNew()

@@ -919,13 +919,46 @@ Describe 'Command help' {
         $ids = InModuleScope ToolInstall { @($script:ToolIdIndex.Keys) + @($script:CommandIndex.Keys) }
         foreach ($id in 'ripgrep', 'jq', 'gh', 'rg', 'node') { $id | Should -BeIn $ids }
     }
-    It 'is right that -Query is plain text: no case, no wildcards, and several words are a phrase' {
+    It 'is right about -Query: no case, and several words are a phrase' {
         @(Find-TIRecipe kube).id | Should -Contain 'kubectl'
         @(Find-TIRecipe KUBE).Count | Should -Be @(Find-TIRecipe kube).Count
-        @(Find-TIRecipe 'kube*').Count | Should -Be 0
+
         @(Find-TIRecipe 'azure cli').id | Should -Contain 'azure-cli'
         @(Find-TIRecipe 'cli azure').Count | Should -Be 0
         @(Find-TIRecipe rg)[0].id | Should -Be 'ripgrep'
+    }
+    It 'supports the wildcards of PowerShell in -Query' {
+        $fields = { param($t) @($t.commands) + $t.id + $t.name + $t.category + $t.notes + @($t.recipes.package) }
+        foreach ($q in 'kube*', '*ctl', 'KUBE*', '[kh]*ctl', 'jq?', '?q', 'BurntSushi.*', '*azure*cli*') {
+            $want = @(Get-TIRecipe | Where-Object { @((& $fields $_) -like $q).Count -gt 0 } | ForEach-Object id | Sort-Object)
+            @(Find-TIRecipe -Query $q | ForEach-Object id | Sort-Object) -join ' ' | Should -BeExactly ($want -join ' ') -Because $q
+        }
+        @(Find-TIRecipe 'kube*').id | Should -Contain 'kubectl'
+        @(Find-TIRecipe '*ctl').id | Should -Not -Contain 'kubectx'
+        @(Find-TIRecipe '*kube*').Count | Should -Be @(Find-TIRecipe kube).Count
+        @(Find-TIRecipe '*').Count | Should -Be @(Get-TIRecipe).Count
+        @(Find-TIRecipe 'zz*zz').Count | Should -Be 0
+    }
+    It 'reports no error when Select-Object -First stops a command early' {
+        $Error.Clear()
+        (Find-TIRecipe 'kube*' | Select-Object -First 1).id | Should -Not -BeNullOrEmpty
+        $Error.Count | Should -Be 0
+        # The same in every other command that passes on its errors this way.
+        $public = Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolInstall/Public'
+        $traps = @(Get-ChildItem $public -Filter *.ps1 | Select-String -Pattern '^\s*trap\b')
+        $traps.Count | Should -BeGreaterThan 10
+        foreach ($t in $traps) { $t.Line | Should -Match 'PipelineStoppedException\]\) \{ return \}' -Because $t.Filename }
+    }
+    It 'says what is wrong with a wildcard pattern that is not valid' {
+        { Find-TIRecipe '[abc' } | Should -Throw '*not a valid wildcard pattern*'
+    }
+    It 'searches only the catalog for a pattern, and says so' {
+        InModuleScope ToolInstall {
+            Mock Invoke-TIIndexResolver { throw 'must not be asked' }
+            $found = @(Find-TIRecipe 'kube*' -IncludeIndex -WarningVariable w -WarningAction SilentlyContinue 3>$null 6>$null)
+            $found.id | Should -Contain 'kubectl'
+            Should -Invoke Invoke-TIIndexResolver -Times 0 -Exactly
+        }
     }
 }
 
@@ -1598,6 +1631,61 @@ Describe 'Fault path end to end' {
     }
 }
 
+Describe 'Missing commands in scripts' {
+    BeforeAll {
+        # A real session in a child PowerShell, fed line by line as if typed. Only the install itself is replaced.
+        $script:dir = Join-Path $TestDrive 'scripts'; $null = New-Item -ItemType Directory $dir
+        Set-Content (Join-Path $dir 'main.ps1') @(
+            'zzscript one two', 'function inner { zzfunction }; inner', '1 | ForEach-Object { zzforeach }', '& { zzblock }', '. $PSScriptRoot\dot.ps1'
+            '$null = Get-Command zzprobe -ErrorAction Ignore', 'Import-Module $PSScriptRoot\mod.psm1', 'Get-ModThing', 'Get-ModBlock { zzmodblock }'
+            '$null = Register-EngineEvent zzev -Action { zzevent }; $null = New-Event zzev; Start-Sleep -Milliseconds 200', '"script went on"')
+        Set-Content (Join-Path $dir 'dot.ps1') 'zzdotted'
+        Set-Content (Join-Path $dir 'mod.psm1') 'try { zzmodbody } catch { "" }; function Get-ModThing { try { zzmodule } catch { "" } }; function Get-ModBlock([scriptblock]$b) { try { & $b } catch { "" } }'
+        Set-Content (Join-Path $dir 'profile.ps1') 'try { zzprofile } catch { "" }', 'function helper { zzhelper }'
+        function Invoke-TypedSession([string]$Origin, [string]$CommandLine = '$false') {
+            $start = Join-Path $dir "start-$Origin.ps1"
+            Set-Content $start @"
+`$env:TOOLINSTALL_DATA_DIR = '$dir\data-$Origin'
+Import-Module '$RepoRoot\ToolInstall\ToolInstall.psd1'
+Set-TIConfig -FaultOrigin $Origin -CatalogUpdates Off -Confirm:`$false
+Enable-TI
+& (Get-Module ToolInstall) { `$script:CommandLineSession = $CommandLine; `$script:FaultCall = { param(`$Name, `$Peers) [Console]::WriteLine("ASKED `$Name"); if (`$Name -like 'zzno*') { Invoke-TI -Name `$Name }; [pscustomobject]@{ Path = '$dir\tool.ps1'; Resume = `$true } } }
+`$global:PROFILE = '$dir\profile.ps1'
+"@
+            $lines = ". '$start'", 'zztyped', "& '$dir\main.ps1'", ". '$dir\profile.ps1'", 'helper', 'function prompt { try { zzprompt } catch { "" }; "> " }', '$null = prompt',
+                'function sess { param($a) }; Register-ArgumentCompleter -CommandName sess -ParameterName a -ScriptBlock { try { zzcomplete } catch { "" } }', '$null = TabExpansion2 "sess -a " 8', 'exit'
+            $exe = InModuleScope ToolInstall { Get-TIHostPath }
+            $out = @($lines | & $exe -NoProfile -NoLogo -ExecutionPolicy Bypass -Command - 2>&1 | ForEach-Object { "$_" })
+            [pscustomobject]@{ Asked = @($out -match '^ASKED ' -replace '^ASKED ' | Select-Object -Unique); Text = $out -join "`n" }
+        }
+        Set-Content (Join-Path $dir 'tool.ps1') '"tool ran: $args"'
+    }
+    It 'reacts in scripts and functions that the user runs, and not in code that only tries a command' {
+        $r = Invoke-TypedSession Script
+        $r.Asked -join ' ' | Should -Be 'zztyped zzscript zzfunction zzforeach zzblock zzdotted zzhelper' -Because $r.Text
+        $r.Text | Should -Match 'tool ran: one two'
+        $r.Text | Should -Match 'script went on'
+    }
+    It 'lets a script go on after a command that was not installed, as PowerShell does' {
+        # Nobody can answer in these sessions, so nothing is installed.
+        Set-Content (Join-Path $dir 'main.ps1') 'zzno1', '"after plain"', 'try { zzno2; "not here" } catch { "caught" }', '"after try"', '& { $ErrorActionPreference = "Stop"; zzno3; "not here" }', '"not here"'
+        $r = Invoke-TypedSession Script
+        $r.Text | Should -Match '(?s)after plain.*caught.*after try' -Because $r.Text
+        $r.Text | Should -Not -Match '(?m)^not here'
+        # The rest of a pipeline does not run without it.
+        $kept = Join-Path $dir 'kept.txt'; Set-Content $kept 'text'
+        Set-Content (Join-Path $dir 'main.ps1') "zzno4 | Out-File '$kept'"
+        (Invoke-TypedSession Script).Asked | Should -Contain 'zzno4'
+        Get-Content $kept | Should -Be 'text'
+    }
+    It 'reacts only to typed commands with FaultOrigin Runspace' {
+        (Invoke-TypedSession Runspace).Asked -join ' ' | Should -Be 'zztyped'
+    }
+    It 'does not ask in scripts when PowerShell was started just to run something' {
+        (Invoke-TypedSession Script '$true').Asked -join ' ' | Should -Be 'zztyped'
+    }
+}
+
 Describe 'Configuration and policy' {
     AfterEach {
         Remove-Item (Join-Path $env:TOOLINSTALL_DATA_DIR 'config.json'), $env:TOOLINSTALL_POLICY_PATH -ErrorAction SilentlyContinue
@@ -1609,7 +1697,7 @@ Describe 'Configuration and policy' {
         $c.AutoConsent | Should -Be 'Off'
         $c.AutoConsentDelaySeconds | Should -Be 10
         $c.AutoConsentTrust | Should -Be 'Catalog'
-        $c.FaultOrigin | Should -Be 'Runspace'
+        $c.FaultOrigin | Should -Be 'Script'
         $c.Resolvers | Should -Be @('Shipped', 'Learned', 'Index', 'Llm')
         $c.LlmArguments | Should -BeFalse
         $c.Unattended | Should -BeFalse

@@ -41,7 +41,8 @@ function Invoke-TISetup {
         [string[]]$Step,
         [switch]$Force
     )
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
 
     Initialize-TICatalogIndex
     $norm = (Normalize-TICommandName -Name $Name).ToLowerInvariant()

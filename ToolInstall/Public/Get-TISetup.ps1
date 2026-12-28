@@ -24,7 +24,8 @@ function Get-TISetup {
     #>
     [CmdletBinding()]
     param([Parameter(Position = 0)][string]$Name)
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
 
     Initialize-TICatalogIndex
     $state = Get-TISetupState

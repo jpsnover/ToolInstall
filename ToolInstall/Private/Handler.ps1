@@ -32,6 +32,24 @@ function Normalize-TICommandName {
     return $n
 }
 
+function Test-TIOwnScript {
+    # Whether a missing command comes from a script or function that the user runs, going by the call stack, nearest
+    # caller first. Not from code that runs by itself or only tries a command: modules, the prompt, tab completion,
+    # event actions, and a profile while it loads. In memory only, because the handler calls this.
+    param([object[]]$Caller = @())
+    # PowerShell started to run one command or script, such as a scheduled task: nobody may be there to answer.
+    if ($null -eq $script:CommandLineSession) { $script:CommandLineSession = Test-TICommandLineSession }
+    if ($script:CommandLineSession -or $Caller.Count -eq 0) { return $false }
+    $profiles = @("$global:PROFILE") + @(if ($global:PROFILE) { $global:PROFILE.PSObject.Properties | Where-Object MemberType -eq 'NoteProperty' | ForEach-Object { "$($_.Value)" } })
+    foreach ($frame in $Caller) {
+        $command = $frame.InvocationInfo.MyCommand
+        if ($null -eq $command -or $command.ModuleName) { return $false }   # called by PowerShell itself, or by a module
+        if ($command.Name -in 'prompt', 'TabExpansion2', 'PSConsoleHostReadLine') { return $false }
+        if ($command.CommandType -eq 'ExternalScript' -and ("$($frame.ScriptName)" -like '*.psm1' -or $frame.ScriptName -in $profiles)) { return $false }
+    }
+    return $true
+}
+
 function Test-TICandidate {
     param(
         [string]$Name,
@@ -57,9 +75,11 @@ function Test-TICandidate {
 
     # Check CommandOrigin policy (in-memory cached config)
     $cfg = $script:CachedEffectiveConfig
-    $faultOrigin = if ($null -ne $cfg) { $cfg.FaultOrigin } else { 'Runspace' }
-    if ($faultOrigin -eq 'Runspace' -and $Origin -ne [System.Management.Automation.CommandOrigin]::Runspace) {
-        return $false
+    $faultOrigin = if ($null -ne $cfg) { $cfg.FaultOrigin } else { 'Script' }
+    if ($Origin -ne [System.Management.Automation.CommandOrigin]::Runspace -and $faultOrigin -ne 'Any') {
+        if ($faultOrigin -ne 'Script') { return $false }
+        # The first two callers are this function and the handler.
+        if (-not (Test-TIOwnScript -Caller @(Get-PSCallStack | Select-Object -Skip 2))) { return $false }
     }
 
     # NeverFault / Enterprise policy DenyCommands (in-memory HashSet)
@@ -147,6 +167,26 @@ function Get-TIPipelinePeers {
 # Made from text, so that it belongs to no file: PowerShell 7 puts an error that comes from a file on one line, which
 # would lose the four parts.
 $script:FaultCall = [scriptblock]::Create('param($Name, $Peers) Invoke-TI -Name $Name -AdditionalCommands $Peers')
+$script:FaultCheck = [scriptblock]::Create('param($Name, $Tool) Assert-TIFaultResult -Name $Name -Tool $Tool')
+
+function Assert-TIFaultResult {
+    # A function of its own, so that its error ends only the statement with the missing command.
+    [CmdletBinding()]
+    param([string]$Name, [psobject]$Tool)
+    if ($null -eq $Tool -or [string]::IsNullOrWhiteSpace($Tool.Path)) {
+        $PSCmdlet.ThrowTerminatingError((New-TINotFoundError -Term $Name -Reason 'The install ended, but its program was not found.' -Decision Approved))
+    }
+}
+
+function Get-TICallerErrorAction {
+    # $ErrorActionPreference where the missing command was called. A module does not see the one of its caller.
+    param([object[]]$Caller = @())
+    foreach ($frame in $Caller) {
+        $variables = $frame.GetFrameVariables()
+        if ($variables.ContainsKey('ErrorActionPreference')) { return [string]$variables['ErrorActionPreference'].Value }
+    }
+    return [string]$global:ErrorActionPreference
+}
 
 function New-TIShimScriptBlock {
     # Bound to the ToolInstall module so $script: state stays intact (never GetNewClosure()).
@@ -158,6 +198,12 @@ function New-TIShimScriptBlock {
             $shouldRun = $true
             $tool = $null
             $sp = $null
+            $ready = $false
+            # PowerShell ends only the statement with a missing command, and a script goes on, unless the caller has
+            # $ErrorActionPreference = 'Stop'. Errors below are not caught here, so this makes them do the same. In a
+            # pipeline the other commands must not run without this one: '... | Out-File x' would empty x.
+            $callerAction = Get-TICallerErrorAction -Caller @(Get-PSCallStack | Select-Object -Skip 1)
+            $ErrorActionPreference = if ($MyInvocation.PipelineLength -gt 1) { 'Stop' } else { $callerAction }
 
             # Check if an earlier stage in this same pipeline already resolved/installed or declined this command
             if ($MyInvocation.PipelineLength -gt 1 -and
@@ -168,39 +214,44 @@ function New-TIShimScriptBlock {
                     throw (New-TINotFoundError -Term $MyInvocation.InvocationName -Reason 'It was not installed. The other commands of this pipeline were looked up with it, and that failed or was declined.' -Decision $script:LastFaultDecision)
                 }
                 $tool = $cached.Tool
+                $ready = $true
             } else {
                 $peers = Get-TIPipelinePeers -CurrentCommand $invName -InvocationLine $MyInvocation.Line -PipelineLength $MyInvocation.PipelineLength
-                try {
-                    $faultResult = & $script:FaultCall $invName $peers
-                    $tool = $faultResult
-
-                    # Cache resolved paths for peer commands in this pipeline
-                    if ($MyInvocation.PipelineLength -gt 1 -and $peers.Count -gt 0) {
+                if ($MyInvocation.PipelineLength -gt 1 -and $peers.Count -gt 0) {
+                    try {
+                        $tool = & $script:FaultCall $invName $peers
+                        # Cache resolved paths for peer commands in this pipeline
                         $batchMap = @{}
-                        if ($faultResult.PSObject.Properties['BatchTools'] -and $null -ne $faultResult.BatchTools) {
-                            foreach ($k in $faultResult.BatchTools.Keys) {
-                                $batchMap[$k] = [pscustomobject]@{ Failed = $false; Tool = $faultResult.BatchTools[$k] }
+                        if ($tool.PSObject.Properties['BatchTools'] -and $null -ne $tool.BatchTools) {
+                            foreach ($k in $tool.BatchTools.Keys) {
+                                $batchMap[$k] = [pscustomobject]@{ Failed = $false; Tool = $tool.BatchTools[$k] }
                             }
                         }
                         $script:PipelineBatchCache[$lineKey] = $batchMap
-                    }
-                } catch {
-                    if ($MyInvocation.PipelineLength -gt 1 -and $peers.Count -gt 0) {
+                        $ready = $true
+                    } catch {
                         $failMap = @{}
                         foreach ($p in $peers) {
                             $failMap[$p] = [pscustomobject]@{ Failed = $true; Tool = $null }
                         }
                         $script:PipelineBatchCache[$lineKey] = $failMap
+                        throw
                     }
-                    throw
+                } else {
+                    # After an error this goes on with the next statement, and $tool stays empty.
+                    $tool = & $script:FaultCall $invName $peers
+                    $ready = $null -ne $tool
                 }
             }
-
-            if ($null -eq $tool -or [string]::IsNullOrWhiteSpace($tool.Path)) {
-                throw (New-TINotFoundError -Term $MyInvocation.InvocationName -Reason 'The install ended, but its program was not found.' -Decision Approved)
+            if ($ready) {
+                & $script:FaultCheck $MyInvocation.InvocationName $tool
+                $ready = -not [string]::IsNullOrWhiteSpace($tool.Path)
             }
+            $ErrorActionPreference = $callerAction
 
-            if ($tool.PSObject.Properties['Resume'] -and $tool.Resume -eq $false) {
+            if (-not $ready) {
+                $shouldRun = $false
+            } elseif ($tool.PSObject.Properties['Resume'] -and $tool.Resume -eq $false) {
                 Write-TIProblem -Goal "Running '$invName' after installing it" -Problem "It is installed, at '$($tool.Path)', but it cannot run in this window yet." -NextSteps "Open a new PowerShell window and run '$invName' there", 'If it still does not run, restart Windows'
                 $shouldRun = $false
             } else {

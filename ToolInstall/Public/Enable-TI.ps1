@@ -4,7 +4,9 @@ function Enable-TI {
         Turns ToolInstall on, so that typing a missing command offers to install it.
     .DESCRIPTION
         Hooks PowerShell's command lookup in this session. When you type a command that is not installed,
-        ToolInstall shows a plan, asks for consent, installs the tool and then runs what you typed.
+        ToolInstall shows a plan, asks for consent, installs the tool and then runs what you typed. The same
+        happens when a script or function that you run needs a missing command: the script waits for your
+        answer and then goes on. Set-TIConfig -FaultOrigin changes where ToolInstall reacts.
 
         Importing the module does not do this by itself. Install-Tool, Invoke-TI and the other commands
         work without it. Use -Persist to turn it on in new sessions too, and Disable-TI to turn it off.

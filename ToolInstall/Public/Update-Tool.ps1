@@ -67,7 +67,8 @@ function Update-Tool {
     }
     process { foreach ($i in @($Id | Where-Object { $_ })) { $names.Add($i) } }
     end {
-        trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+        # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+        trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
         if ($piped -and $names.Count -eq 0) { return }   # nothing came down the pipeline: do not update everything
         $cfg = Get-TIEffectiveConfig -Refresh
         Initialize-TICatalogIndex

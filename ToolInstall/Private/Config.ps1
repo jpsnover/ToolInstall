@@ -49,7 +49,7 @@ function Get-TIDefaultConfig {
         AutoConsent             = 'Off'
         AutoConsentDelaySeconds = 10
         AutoConsentTrust        = 'Catalog'
-        FaultOrigin             = 'Runspace'
+        FaultOrigin             = 'Script'
         Mechanisms              = $defaultMechanisms
         Resolvers               = @('Shipped', 'Learned', 'Index', 'Llm')
         LlmArguments            = $false

@@ -54,7 +54,8 @@ function Update-TICatalog {
         [switch]$RequireSignature,
         [string]$OS
     )
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
 
     if ((Get-TIEffectiveConfig -Refresh).CatalogUpdatesForbidden) { throw (New-TIError -Goal 'Updating the catalog' -Problem "Machine policy ($(Get-TIPolicyPath)) does not allow catalog updates (ForbidCatalogUpdates)." -NextSteps 'See the policy: Get-TIConfig -IncludePolicy', 'Update the module instead, which brings its own catalog: Update-Module ToolInstall' -ErrorId PolicyForbids -Category PermissionDenied) }
 

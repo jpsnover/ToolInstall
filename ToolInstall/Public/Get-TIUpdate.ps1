@@ -39,7 +39,8 @@ function Get-TIUpdate {
         [Parameter(Position = 0, ParameterSetName = 'Id')][string[]]$Id,
         [Parameter(ParameterSetName = 'All')][switch]$All
     )
-    trap { $PSCmdlet.ThrowTerminatingError($_) }   # shows where the user called this, and keeps the layout
+    # Shows where the user called this, and keeps the layout. Being stopped early, as by Select-Object -First, is no error.
+    trap { if ($_.Exception -is [System.Management.Automation.PipelineStoppedException]) { return }; $PSCmdlet.ThrowTerminatingError($_) }
     $cfg = Get-TIEffectiveConfig -Refresh
     Initialize-TICatalogIndex
     $ids = @(foreach ($i in @($Id | Where-Object { $_ })) { Resolve-TIUpdateId -Name $i })
