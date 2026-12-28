@@ -1,5 +1,5 @@
 # Installs, checks and uninstalls catalog tools for real, on x64 and ARM64 Windows.
-# Weekly: every tool. By hand: every tool, or the ids you type. When the test script changes: a few small tools.
+# Weekly: every tool. By hand: every tool, or the ids you type. When the code that installs changes: a few small tools.
 name: Catalog installs
 
 on:
@@ -16,6 +16,7 @@ on:
     paths:
       - .github/workflows/catalog.yml
       - Scripts/Test-Catalog.ps1
+      - ToolInstall/Private/Mechanisms.ps1
 
 permissions:
   contents: read

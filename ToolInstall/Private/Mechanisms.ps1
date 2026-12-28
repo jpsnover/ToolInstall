@@ -372,7 +372,16 @@ try {
     }
     Import-Module (Join-Path $module.ModuleBase "Microsoft.WinGet.Client.psd1")
     "Installing winget"
-    Repair-WinGetPackageManager -AllUsers
+    $why = $null
+    try {
+        Repair-WinGetPackageManager -AllUsers
+    } catch {
+        # When App Installer is here but not registered, this looks on GitHub for the release that matches it, and
+        # fails with "Not Found" for a version that was never released there. The latest release always exists.
+        "The first attempt failed: $($_.Exception.Message)"
+        "Trying the latest version of winget"
+        try { Repair-WinGetPackageManager -AllUsers -Latest } catch { $why = $_.Exception.Message; "That failed too: $why" }
+    }
     $alias = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\winget.exe"
     for ($i = 0; $i -lt 30 -and -not (Test-Path -LiteralPath $alias); $i++) {
         if ($i -eq 5) {
@@ -381,7 +390,7 @@ try {
         }
         Start-Sleep -Seconds 1
     }
-    if (-not (Test-Path -LiteralPath $alias)) { throw "winget was installed, but its command did not appear for this user." }
+    if (-not (Test-Path -LiteralPath $alias)) { throw $(if ($why) { $why } else { "winget was installed, but its command did not appear for this user." }) }
     "winget is ready"
     exit 0
 } catch {

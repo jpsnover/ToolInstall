@@ -193,6 +193,41 @@ Describe 'Google, Microsoft and AWS command-line tools' {
     }
 }
 
+Describe 'The script that adds winget' {
+    BeforeAll {
+        # Runs the real script in a child PowerShell, with stand-ins for everything that would change the machine.
+        function Invoke-Bootstrap([string]$Repair, [string]$Register) {
+            $home2 = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')); $null = New-Item -ItemType Directory -Path (Join-Path $home2 'Microsoft\WindowsApps') -Force
+            $script = InModuleScope ToolInstall { Get-TIWingetBootstrapScript }
+            $fakes = @"
+`$env:LOCALAPPDATA = '$home2'
+function New-Alias2 { Set-Content -LiteralPath (Join-Path `$env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe') -Value x }
+function Get-Module { [pscustomobject]@{ ModuleBase = "`$env:ProgramFiles\x"; Version = [version]'1.0' } }
+function Import-Module { }
+function Start-Sleep { }
+function Repair-WinGetPackageManager { param([switch]`$AllUsers, [switch]`$Latest) $Repair }
+function Add-AppxPackage { param([switch]`$RegisterByFamilyName, `$MainPackage) $Register }
+"@
+            $file = Join-Path $home2 'run.ps1'; Set-Content -LiteralPath $file -Value ($fakes + "`n" + $script)
+            $exe = InModuleScope ToolInstall { Get-TIHostPath }
+            InModuleScope ToolInstall -Parameters @{ E = $exe; F = $file } { Invoke-TIProcess -FilePath $E -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $F) }
+        }
+    }
+    It 'asks for the latest winget when the matching release is not on GitHub' {
+        $r = Invoke-Bootstrap -Repair 'if (-not $Latest) { throw "Not Found" }; New-Alias2' -Register 'throw "not needed"'
+        $r.ExitCode | Should -Be 0 -Because $r.StdErr
+        $r.StdOut | Should -Match 'first attempt failed: Not Found'
+    }
+    It 'registers the copy on the machine when both attempts fail' {
+        (Invoke-Bootstrap -Repair 'throw "offline"' -Register 'New-Alias2').ExitCode | Should -Be 0
+    }
+    It 'gives the reason when nothing works' {
+        $r = Invoke-Bootstrap -Repair 'throw "offline"' -Register 'throw "no package"'
+        $r.ExitCode | Should -Be 1
+        $r.StdErr | Should -Match 'offline'
+    }
+}
+
 Describe 'Python tools that are x64 only' {
     It 'accepts an ARM64 uv launcher, but not an ARM64 binary from winget' {
         InModuleScope ToolInstall {
