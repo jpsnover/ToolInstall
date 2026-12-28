@@ -9,34 +9,77 @@ its arguments and pipeline intact.
 
 ```text
 PS> tsc --version
-tsc is not installed. Plan (CurrentUser, arm64):
-  1. Node.js LTS   winget   OpenJS.NodeJS.LTS   provides node, npm, npx
-  2. TypeScript    npm -g   typescript          provides tsc
+ToolInstall: tsc is not installed. Plan (CurrentUser, arm64):
+  1. Node.js LTS   winget   OpenJS.NodeJS.LTS   provides node, npm, npx, corepack [elevates self; Shipped; untested]
+  2. TypeScript   npm   typescript   provides tsc [Shipped; untested]
+  Warning: Dependency 'Node.js LTS' is only available in AllUsers scope.
 Proceed?  [Y] Yes  [N] No  [V] Never for tsc  [S] Change scope  [D] Details
 ```
 
-> **Status: preview.** The resolution, planning, consent and resume paths are covered by tests, but
-> no catalog recipe has been install-tested on real hardware yet, so every recipe shows as
-> *untested* in the consent prompt.
+You can also name the tools you want, and they install without a prompt:
+
+```powershell
+Install-Tool ripgrep, jq, gh
+```
+
+> **Status: preview.** The test suite runs on x64 and ARM64, in PowerShell 7 and Windows PowerShell 5.1, on every push.
+> Only a small part of the catalog has been installed for real so far; a
+> [weekly run](https://github.com/jpsnover/ToolInstall/actions/workflows/catalog.yml) is set up to install all but a few tools that
+> are not practical to test that way. The consent prompt marks a recipe *untested* until it has worked on your machine.
 
 ## Install
 
 Requires PowerShell 7.4 or later, or Windows PowerShell 5.1 with .NET Framework 4.7.1 or later. Windows is
-the first supported platform. Recipes that use winget need winget on the machine, and Windows Sandbox, for
-example, lacks it. In an administrator session ToolInstall adds winget as the first step of the plan, from Microsoft's
-`Microsoft.WinGet.Client` module; otherwise it tells you how.
+the only supported platform for now, on x64 and ARM64.
+
+In PowerShell 7:
 
 ```powershell
 Install-PSResource ToolInstall
-Enable-TI            # hook command lookup for this session
-Enable-TI -Persist   # ...and add the line to your $PROFILE
+Enable-TI -Persist   # hook command lookup now, and in new sessions through your $PROFILE
 ```
 
-In Windows PowerShell 5.1, install with `Install-Module ToolInstall -Scope CurrentUser`. Scripts must be allowed
-to run (`Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`), `Enable-TI -SuggestOnly` is not
-available, and prompts need a console window, not the ISE.
+In Windows PowerShell 5.1:
 
-Importing the module does not change anything; only `Enable-TI` hooks command lookup.
+```powershell
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser   # if scripts are not allowed to run yet
+Install-Module ToolInstall -Scope CurrentUser
+Enable-TI -Persist
+```
+
+Leave out `-Persist` to try it in one session. Importing the module does not change anything; only `Enable-TI` hooks
+command lookup, and `Install-Tool` works without it. In 5.1, `Enable-TI -SuggestOnly` is not available, and prompts
+need a console window, not the ISE.
+
+To update, run `Update-PSResource ToolInstall` in PowerShell 7 or `Update-Module ToolInstall` in 5.1, then open a new window.
+
+### PCs without winget
+
+Most recipes use winget, and some PCs lack it; Windows Sandbox is one. In an administrator session ToolInstall adds
+winget as the first step of the plan, from Microsoft's `Microsoft.WinGet.Client` module; otherwise it tells you how.
+
+### Coming from ToolFault
+
+ToolInstall was called ToolFault until version 0.3.2. It is a separate package now, and it does not read ToolFault's
+settings or learned catalog. Remove the old one first:
+
+```powershell
+Disable-ToolFault -Persist      # takes its line out of your profile
+Uninstall-PSResource ToolFault  # Uninstall-Module ToolFault in 5.1
+```
+
+Command names now use `TI`: `Enable-ToolFault` is `Enable-TI`, for example. `Install-Tool` kept its name.
+
+## Install tools by name
+
+```powershell
+Find-TIRecipe kube                              # search the catalog
+Install-Tool ripgrep, jq, gh                    # install by id, with whatever they need
+Install-Tool powershell -Scope AllUsers -WhatIf # see what would happen
+```
+
+[CATALOG.md](ToolInstall/CATALOG.md) lists every tool with its id and commands. A command name works in place of an id when only one tool
+provides it. If one tool fails, the rest are still installed. Windows may still ask for elevation.
 
 ## How it works
 
@@ -44,7 +87,7 @@ Importing the module does not change anything; only `Enable-TI` hooks command lo
 | --- | --- |
 | Trap | `$ExecutionContext.InvokeCommand.CommandNotFoundAction` returns a shim; no work happens in the handler |
 | Handler | Resolver chain: shipped catalog, learned catalog, package indexes, then an optional LLM whose candidates must be confirmed by an index |
-| Backing store | `Catalog/windows.json`: 310 tools, 416 commands (237 winget, 35 uv, 36 npm, 1 dotnet tool) |
+| Backing store | `Catalog/windows.json`: 310 tools, 416 commands (237 winget, 36 npm, 35 uv, 1 dotnet tool, and winget itself) |
 | Mapping | Fit by OS, OS version, architecture and scope, then plan `requires` depth-first |
 | Restart | The shim runs the installed binary by absolute path, streaming pipeline input when there is any |
 
@@ -92,8 +135,9 @@ with an older one.
 ## Safety
 
 - Nothing installs without consent. Running `Install-Tool` is that consent: it installs the catalog ids you
-  name, and what they need, with no ToolInstall prompt, in scripts too. Machine policy still applies. Auto-consent (`Set-TIConfig -AutoConsent CurrentUser`) is a
-  10-second veto window (Enter installs at once, any other key opens the full prompt), not unattended mode, and it never applies to LLM-proposed recipes by default.
+  name, and what they need, with no ToolInstall prompt, in scripts too. Machine policy still applies.
+- Auto-consent (`Set-TIConfig -AutoConsent CurrentUser`) is a 10-second veto window, not unattended mode: Enter installs
+  at once, and any other key opens the full prompt. By default it never applies to recipes an LLM proposed.
 - Faults fire only for commands typed at the prompt, never inside scripts, unless you opt in.
 - Names within edit distance 2 of an existing command are treated as typos and never installed.
 - Only command names and platform facts are ever sent to an LLM resolver; arguments are not.
@@ -123,9 +167,9 @@ with an older one.
 - `ToolInstall/`: the module (this folder is what gets published)
 - `ToolInstall/CATALOG.md`: human-readable catalog, generated by `Scripts/Build-CatalogDoc.ps1`
 - `Data/`: the source data file for the Windows seed catalog
-- `spec/`: the design spec
+- `spec/`: the design spec, and the [x64 test plan](<spec/x64 test plan.md>)
 - `Tests/`: Pester suite; run `Tests/Invoke-Tests.ps1` in both `pwsh` and `powershell` (needs Pester 5)
 - `Scripts/Test-Catalog.ps1`: installs, checks and uninstalls catalog tools for real; only for GitHub Actions or a throwaway machine
-- `.github/workflows/`: `tests.yml` runs the suite on x64 and ARM64 for every push; `catalog.yml` installs the whole catalog every Monday, or the tools you name
+- `.github/workflows/`: `tests.yml` runs the suite on x64 and ARM64 for every push; `catalog.yml` installs the catalog every Monday, or the tools you name
 - `Scripts/Build-Module.ps1`: builds the release copy in `out/ToolInstall`, with every script inlined into one `.psm1` for faster import. Publish from there:
   `Publish-PSResource -Path .\out\ToolInstall -Repository PSGallery -ApiKey ...`
