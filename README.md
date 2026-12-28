@@ -209,5 +209,6 @@ Every command has full help with examples, for instance `Get-Help Find-TIRecipe 
 - `Scripts/Test-Catalog.ps1`: installs, checks and uninstalls catalog tools for real; only for GitHub Actions or a throwaway machine
 - `.github/workflows/`: `tests.yml` runs the suite on x64 and ARM64 for every push; `catalog.yml` installs the catalog every Monday, or the tools you name
 - `CLAUDE.md`: the rules for error messages. `Scripts/Test-ErrorMessages.ps1` checks them in the tests and before every build
+- `Scripts/Find-CatalogChange.ps1`: compares the catalog with winget, npm, PyPI and NuGet. `catalog-changes.yml` runs it every Thursday and opens a pull request; nothing reaches users until that is merged
 - `Scripts/Build-Module.ps1`: builds the release copy in `out/ToolInstall`, with every script inlined into one `.psm1` for faster import. Publish from there:
   `Publish-PSResource -Path .\out\ToolInstall -Repository PSGallery -ApiKey ...`

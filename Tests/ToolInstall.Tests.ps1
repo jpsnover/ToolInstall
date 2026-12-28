@@ -325,6 +325,124 @@ Describe 'Error messages' {
     }
 }
 
+Describe 'Weekly catalog check' -Skip:($PSVersionTable.PSVersion -lt [version]'7.4') {
+    BeforeAll {
+        $script:finder = Join-Path $RepoRoot 'Scripts/Find-CatalogChange.ps1'
+        function script:New-Fact([hashtable]$With = @{}) {
+            $f = @{ found = $true; version = '2.0'; arch = @('x64'); installerTypes = @('zip/portable'); scopes = @(); minOS = $null; elevation = @(); runtime = $null; commands = @('one'); from = @('a.example'); deprecated = $null; error = $null }
+            foreach ($k in $With.Keys) { $f[$k] = $With[$k] }
+            return $f
+        }
+        function script:Invoke-Finder([hashtable]$Facts, [hashtable]$Recipe = @{}) {
+            $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')); $null = New-Item -ItemType Directory $dir
+            $r = [ordered]@{ mechanism = 'winget'; package = 'Test.One'; arch = @('x64'); scopes = @(); installerTypes = @('zip/portable'); minOS = $null; provenance = [ordered]@{ manifestVersion = '1.0'; checked = '2026-01-01' } }
+            foreach ($k in $Recipe.Keys) { $r[$k] = $Recipe[$k] }
+            [ordered]@{ schema = 1; version = '2999.01.02.3'; generated = '2026-01-01'; tools = @([ordered]@{ id = 'one'; commands = @('one'); recipes = @($r) }) } | ConvertTo-Json -Depth 9 | Set-Content (Join-Path $dir 'cat.json')
+            $Facts | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $dir 'facts.json')
+            & $finder -CatalogPath (Join-Path $dir 'cat.json') -FactsPath (Join-Path $dir 'facts.json') -Apply -OutputFolder $dir 6>$null
+            [pscustomobject]@{
+                Result = Get-Content (Join-Path $dir 'result.json') -Raw | ConvertFrom-Json; Catalog = Get-Content (Join-Path $dir 'cat.json') -Raw | ConvertFrom-Json
+                Findings = Get-Content (Join-Path $dir 'findings.md') -Raw; Changes = Get-Content (Join-Path $dir 'changes.md') -Raw; Dir = $dir
+            }
+        }
+    }
+    It 'applies what changed upstream, and gives the catalog a later version' {
+        $x = Invoke-Finder @{ 'one|old' = New-Fact @{ version = '1.0' }; 'one|new' = New-Fact @{ arch = @('arm64', 'x64') } }
+        $x.Result.changes | Should -Be 1
+        $x.Result.findings | Should -Be 0
+        $x.Catalog.tools[0].recipes[0].arch | Should -Be 'x64', 'arm64'
+        $x.Catalog.tools[0].recipes[0].provenance.manifestVersion | Should -Be '2.0'
+        $x.Catalog.version | Should -Be '2999.01.02.4'
+    }
+    It 'changes nothing for a new version that is otherwise the same' {
+        $x = Invoke-Finder @{ 'one|old' = New-Fact @{ version = '1.0' }; 'one|new' = New-Fact }
+        $x.Result.changes + $x.Result.findings | Should -Be 0
+        $x.Catalog.version | Should -Be '2999.01.02.3'
+    }
+    It 'leaves a value alone that was set by hand, and reports it' {
+        $x = Invoke-Finder @{ 'one|old' = New-Fact @{ minOS = '10.0.17763.0' }; 'one|new' = New-Fact @{ minOS = '10.0.19041.0' } } @{ minOS = '10.0.22000.0' }
+        $x.Result.changes | Should -Be 0
+        $x.Findings | Should -Match 'set by hand'
+        $x.Catalog.tools[0].recipes[0].minOS | Should -Be '10.0.22000.0'
+    }
+    It 'reports <Name>' -ForEach @(
+        @{ Name = 'a package that is gone'; New = @{ found = $false }; Want = 'is gone from winget' }
+        @{ Name = 'a deprecated package'; New = @{ deprecated = 'use two' }; Want = 'Deprecated: `use two`' }
+        @{ Name = 'a command that is gone'; New = @{ commands = @('uno') }; Want = 'no longer has: `one`' }
+        @{ Name = 'downloads from another place'; New = @{ from = @('b.example') }; Want = 'now come from `b.example`' }
+        @{ Name = 'a package that could not be read'; New = @{ found = $false; error = 'HTTP 500' }; Want = 'Could not be checked: `HTTP 500`' }
+    ) {
+        $x = Invoke-Finder @{ 'one|old' = New-Fact @{ version = '1.0' }; 'one|new' = New-Fact $New }
+        $x.Result.findings | Should -BeGreaterThan 0
+        $x.Findings | Should -Match ([regex]::Escape($Want))
+        $x.Catalog.version | Should -Be '2999.01.02.3'
+    }
+    It 'does not let text from a package add links, mentions or table cells' {
+        $x = Invoke-Finder @{ 'one|new' = New-Fact @{ deprecated = "a``| @someone <img src=x>`n# [b](https://c.example)" } }
+        $x.Findings | Should -Match '`a / @someone <img src=x> # \[b\]\(https://c\.example\)`'
+    }
+    It 'opens one pull request and one issue, and respects a refusal and the work of a person' {
+        # A real git repository with a local folder as its server, and a stand-in for gh.
+        $root = Join-Path $TestDrive 'pub'; $work = Join-Path $root 'work'; $tools = Join-Path $root 'bin'
+        $null = New-Item -ItemType Directory $root, $tools, (Join-Path $work 'Scripts'), (Join-Path $work 'ToolInstall/Private'), (Join-Path $work 'ToolInstall/Catalog'), (Join-Path $work 'Data') -Force
+        Copy-Item (Join-Path $RepoRoot 'Scripts/Publish-CatalogChange.ps1') (Join-Path $work 'Scripts'); Copy-Item (Join-Path $RepoRoot 'ToolInstall/Private/Errors.ps1') (Join-Path $work 'ToolInstall/Private')
+        $files = 'ToolInstall/Catalog/windows.json', 'Data/toolinstall-catalog-windows.json', 'ToolInstall/CATALOG.md'
+        foreach ($f in $files) { Set-Content (Join-Path $work $f) 'old' }
+        Set-Content (Join-Path $tools 'gh.ps1') @"
+Add-Content '$root/gh.log' (`$args -join ' ')
+if (`$args[1] -eq 'list') { `$p = "$root/`$(`$args[0]).json"; if (Test-Path `$p) { Get-Content `$p -Raw } else { '[]' } }
+if (`$args[0] -eq 'pr' -and `$args[1] -eq 'create' -and (Test-Path '$root/forbid')) { 'GitHub Actions is not permitted to create or approve pull requests'; `$global:LASTEXITCODE = 1; exit 1 }
+`$global:LASTEXITCODE = 0
+"@
+        $g = { git -C $work -c user.name=T -c user.email=t@example.invalid @args 2>&1 | Out-Null }
+        git init -q --bare "$root/server.git"; git init -q -b main $work
+        & $g add -A; & $g commit -q -m first; & $g remote add origin "$root/server.git"; & $g push -q origin main
+        $res = Join-Path $root 'res'; $null = New-Item -ItemType Directory (Join-Path $res 'ToolInstall/Catalog'), (Join-Path $res 'Data') -Force
+        foreach ($f in $files) { Set-Content (Join-Path $res $f) 'new' }
+        Set-Content (Join-Path $res 'changes.md') 'table'; Set-Content (Join-Path $res 'findings.md') 'look'
+        $say = { param($Key, $Findings) @{ changes = 1; findings = $Findings; version = '2999.01.02.4'; key = $Key; ids = @('one', 'two') } | ConvertTo-Json | Set-Content (Join-Path $res 'result.json') }
+        $run = {
+            Remove-Item "$root/gh.log" -Force -ErrorAction Ignore
+            & $g switch main
+            $path = $env:PATH; $here = Get-Location
+            try { $env:PATH = "$tools;$env:PATH"; $null = & (Join-Path $work 'Scripts/Publish-CatalogChange.ps1') -ResultFolder $res 6>&1 }
+            finally { $env:PATH = $path; Set-Location $here }
+            (Get-Content "$root/gh.log" -Raw)
+        }
+        & $say 'K1' 1
+        $log = & $run
+        $log | Should -Match 'issue create'
+        $log | Should -Match 'pr create --base main --head catalog-update'
+        $log | Should -Match 'workflow run tests\.yml --ref catalog-update'
+        $log | Should -Match 'workflow run catalog\.yml --ref catalog-update -f ids=one two'
+        git -C "$root/server.git" show 'catalog-update:Data/toolinstall-catalog-windows.json' | Should -Be 'new'
+        git -C "$root/server.git" show 'main:Data/toolinstall-catalog-windows.json' | Should -Be 'old'
+
+        # Refused before: not proposed again. No findings left: the issue is closed.
+        '[{"number":7,"state":"CLOSED","body":"x <!-- catalog-changes: K1 -->"}]' | Set-Content "$root/pr.json"
+        '[{"number":3,"title":"Catalog check: tools that need a look","body":"look"}]' | Set-Content "$root/issue.json"
+        & $say 'K1' 0
+        $log = & $run
+        $log | Should -Match 'issue close 3'
+        $log | Should -Not -Match 'pr (create|edit)|workflow run'
+
+        # Other changes: the open pull request is updated, unless a person worked on it.
+        '[{"number":8,"state":"OPEN","body":"<!-- catalog-changes: K1 -->"}]' | Set-Content "$root/pr.json"
+        foreach ($f in $files) { Set-Content (Join-Path $res $f) 'newer' }
+        & $say 'K2' 1
+        & $run | Should -Match 'pr edit 8'
+        & $g switch catalog-update; Set-Content (Join-Path $work 'mine.txt') 'x'; & $g add -A; & $g commit -q -m mine; & $g push -q origin catalog-update
+        & $say 'K3' 1
+        & $run | Should -Not -Match 'pr edit|workflow run'
+        git -C "$root/server.git" show 'catalog-update:mine.txt' | Should -Be 'x'
+
+        # The repository setting is off: the error says where it is.
+        Remove-Item "$root/pr.json"; Set-Content "$root/forbid" ''
+        & $say 'K4' 0
+        { & $run } | Should -Throw '*Allow GitHub Actions to create and approve pull requests*'
+    }
+}
+
 Describe 'Catalog format' {
     # Modules that are already installed read new catalogs. If this test fails, the catalog now holds something that
     # they do not know. Raise CatalogSchema in Private/Catalog.ps1 and "schema" in the catalog files, so that they ask

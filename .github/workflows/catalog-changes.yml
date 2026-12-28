@@ -1,0 +1,65 @@
+# Compares every catalog tool with winget, npm, PyPI and NuGet every week. What changed goes into a pull request, and
+# what a person has to decide goes into an issue. Nothing reaches users until the pull request is merged.
+# Needs once: Settings > Actions > General > Allow GitHub Actions to create and approve pull requests.
+name: Catalog changes
+
+on:
+  schedule:
+    - cron: '41 5 * * 4'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: catalog-changes
+  cancel-in-progress: false
+
+jobs:
+  # Reads text from outside, so it cannot change anything here.
+  find:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the catalog with its packages
+        shell: pwsh
+        run: |
+          ./Scripts/Find-CatalogChange.ps1 -Apply -OutputFolder result
+          Get-Content result/changes.md, result/findings.md | Add-Content $env:GITHUB_STEP_SUMMARY
+          foreach ($f in 'ToolInstall/Catalog/windows.json', 'Data/toolinstall-catalog-windows.json', 'ToolInstall/CATALOG.md') {
+            $null = New-Item -ItemType Directory -Force (Split-Path "result/$f")
+            Copy-Item $f "result/$f"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalog-changes
+          path: result/
+
+  propose:
+    needs: find
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: catalog-changes
+          path: ${{ runner.temp }}/result
+      - name: Open or update the pull request and the issue
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./Scripts/Publish-CatalogChange.ps1 -ResultFolder "$env:RUNNER_TEMP/result"
