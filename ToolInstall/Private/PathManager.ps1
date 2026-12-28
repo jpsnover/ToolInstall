@@ -230,6 +230,13 @@ function Find-TIBinary {
             @($hints | Where-Object { $_ -notmatch '(?i)ProgramFiles|ProgramData|/usr|/opt' })
         }
 
+        # npm's global folder is often elsewhere (nvm, fnm, a custom prefix). Try the same hints there too.
+        $npmHints = @($orderedHints | Where-Object { $mechanism -eq 'npm' -and $_ -match '^%APPDATA%\\npm\\.' })
+        if ($npmHints.Count -gt 0) {
+            $npmPrefix = Invoke-TIExternalProbe -FilePath 'npm' -Arguments @('prefix', '-g')
+            if ($npmPrefix) { $orderedHints = @($npmHints | ForEach-Object { Join-Path $npmPrefix $_.Substring('%APPDATA%\npm\'.Length) }) + $orderedHints }
+        }
+
         foreach ($h in $orderedHints) {
             $exp = Expand-TIPath -Path $h
             $found = Test-TIExecutableFile -Directory $exp -CommandName $CommandName

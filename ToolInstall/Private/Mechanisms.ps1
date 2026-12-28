@@ -468,7 +468,12 @@ function Get-TIInstallCommandSpec {
         }
         'uv' {
             $filePath = Resolve-TIMechanismExecutable 'uv'
-            $cmdArgList.Add('tool'); $cmdArgList.Add('install'); $cmdArgList.Add($pkg)
+            $cmdArgList.Add('tool'); $cmdArgList.Add('install')
+            if ($Arch -eq 'x64' -and $Platform.OS -eq 'windows' -and $Platform.NativeArch -eq 'arm64') {
+                # x64-only packages cannot build under ARM64 Python; they run under emulation with x64 Python.
+                $cmdArgList.Add('--python'); $cmdArgList.Add('cpython-3.13-windows-x86_64-none')
+            }
+            $cmdArgList.Add($pkg)
         }
         'dotnet-tool' {
             $filePath = Resolve-TIMechanismExecutable 'dotnet'
@@ -788,6 +793,10 @@ function Invoke-TIVerifyCommand {
             Error           = "Binary not found at '$BinaryPath'."
         }
     }
+
+    # uv writes a launcher for its own architecture, whatever Python runs the tool.
+    $mechs = @($Tool.recipes | Where-Object { $_ } | ForEach-Object { [string]$_.mechanism } | Select-Object -Unique)
+    if ($mechs.Count -eq 1 -and $mechs[0] -eq 'uv') { $PlannedArch = 'any' }
 
     $archInfo = Get-TIBinaryArchitecture -Path $BinaryPath
     $archMatched = Test-TIBinaryArchMatch -BinaryArchInfo $archInfo -PlannedArch $PlannedArch -Platform $Platform

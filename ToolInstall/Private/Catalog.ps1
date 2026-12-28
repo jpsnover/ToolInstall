@@ -64,6 +64,8 @@ function Expand-TIPath {
     if ([string]::IsNullOrWhiteSpace($Path)) { return $Path }
 
     $expanded = $Path
+    # {arch}: some packages ship one folder per architecture side by side (x64, arm64).
+    if ($expanded.Contains('{arch}')) { $expanded = $expanded.Replace('{arch}', (Get-TIPlatformInfo).NativeArch) }
     if ($IsWindows) {
         $expanded = [Environment]::ExpandEnvironmentVariables($expanded)
         if ($expanded -like '~/*' -or $expanded -like '~\*' -or $expanded -eq '~') {

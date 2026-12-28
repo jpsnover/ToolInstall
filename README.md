@@ -42,7 +42,7 @@ Importing the module does not change anything; only `Enable-TI` hooks command lo
 | --- | --- |
 | Trap | `$ExecutionContext.InvokeCommand.CommandNotFoundAction` returns a shim; no work happens in the handler |
 | Handler | Resolver chain: shipped catalog, learned catalog, package indexes, then an optional LLM whose candidates must be confirmed by an index |
-| Backing store | `Catalog/windows.json`: 291 tools, 390 commands (232 winget, 32 uv, 26 npm) |
+| Backing store | `Catalog/windows.json`: 310 tools, 416 commands (237 winget, 35 uv, 36 npm, 1 dotnet tool) |
 | Mapping | Fit by OS, OS version, architecture and scope, then plan `requires` depth-first |
 | Restart | The shim runs the installed binary by absolute path, streaming pipeline input when there is any |
 

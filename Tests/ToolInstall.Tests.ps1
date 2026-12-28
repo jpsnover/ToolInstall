@@ -126,19 +126,20 @@ Describe 'Shipped Windows catalog' {
     It 'is the data file' {
         ($cat | ConvertTo-Json -Depth 20) | Should -BeExactly ($data | ConvertTo-Json -Depth 20)
     }
-    It 'holds 291 tools and 390 commands' {
-        $cat.tools.Count | Should -Be 291
-        ($cat.tools.commands | Sort-Object -Unique).Count | Should -Be 390
+    It 'holds 310 tools and 416 commands' {
+        $cat.tools.Count | Should -Be 310
+        ($cat.tools.commands | Sort-Object -Unique).Count | Should -Be 416
     }
     It 'has the mechanism mix the spec states' {
         $mech = $cat.tools.recipes | Group-Object mechanism -AsHashTable
-        $mech['winget'].Count | Should -Be 232
-        $mech['uv'].Count | Should -Be 32
-        $mech['npm'].Count | Should -Be 26
+        $mech['winget'].Count | Should -Be 237
+        $mech['uv'].Count | Should -Be 35
+        $mech['npm'].Count | Should -Be 36
+        $mech['dotnet-tool'].Count | Should -Be 1
         $mech['preinstalled'].Count | Should -Be 1
     }
     It 'has unique tool ids and a well-formed recipe for every tool' {
-        ($cat.tools.id | Sort-Object -Unique).Count | Should -Be 291
+        ($cat.tools.id | Sort-Object -Unique).Count | Should -Be 310
         foreach ($t in $cat.tools) {
             $t.commands.Count | Should -BeGreaterThan 0 -Because $t.id
             $t.commandsSource | Should -BeIn @('manifest', 'partial', 'curated') -Because $t.id
@@ -169,6 +170,80 @@ Describe 'Shipped Windows catalog' {
         $md = Get-Content $out -Raw
         $md | Should -Match 'Git\.Git'
         $md | Should -Match 'typescript'
+    }
+}
+
+Describe 'Google, Microsoft and AWS command-line tools' {
+    It 'maps <Cmd> to <Pkg> (<Mech>)' -ForEach @(
+        @{ Cmd = 'gcloud'; Mech = 'winget'; Pkg = 'Google.CloudSDK' }, @{ Cmd = 'gemini'; Mech = 'npm'; Pkg = '@google/gemini-cli' },
+        @{ Cmd = 'gemini-api'; Mech = 'winget'; Pkg = 'Google.GeminiAPICLI' }, @{ Cmd = 'firebase'; Mech = 'npm'; Pkg = 'firebase-tools' },
+        @{ Cmd = 'clasp'; Mech = 'npm'; Pkg = '@google/clasp' }, @{ Cmd = 'gws'; Mech = 'winget'; Pkg = 'Google.WorkspaceCLI' },
+        @{ Cmd = 'gwscli'; Mech = 'npm'; Pkg = '@googleworkspace/gwscli' }, @{ Cmd = 'agy'; Mech = 'winget'; Pkg = 'Google.AntigravityCLI' },
+        @{ Cmd = 'workiq'; Mech = 'npm'; Pkg = '@microsoft/workiq' }, @{ Cmd = 'atk'; Mech = 'npm'; Pkg = '@microsoft/m365agentstoolkit-cli' },
+        @{ Cmd = 'swa'; Mech = 'npm'; Pkg = '@azure/static-web-apps-cli' }, @{ Cmd = 'tfx'; Mech = 'npm'; Pkg = 'tfx-cli' },
+        @{ Cmd = 'fab'; Mech = 'uv'; Pkg = 'ms-fabric-cli' }, @{ Cmd = 'a365'; Mech = 'dotnet-tool'; Pkg = 'Microsoft.Agents.A365.DevTools.Cli' },
+        @{ Cmd = 'aspire'; Mech = 'winget'; Pkg = 'Microsoft.Aspire' }, @{ Cmd = 'winapp'; Mech = 'winget'; Pkg = 'Microsoft.WinAppCli' },
+        @{ Cmd = 'cdk'; Mech = 'npm'; Pkg = 'aws-cdk' }, @{ Cmd = 'agentcore'; Mech = 'npm'; Pkg = '@aws/agentcore' },
+        @{ Cmd = 'eb'; Mech = 'uv'; Pkg = 'awsebcli' }, @{ Cmd = 'cfn-lint'; Mech = 'uv'; Pkg = 'cfn-lint' }
+    ) {
+        $t = @(Get-TIRecipe -Command $Cmd)
+        $t.Count | Should -Be 1
+        $t[0].recipes[0].mechanism | Should -Be $Mech
+        $t[0].recipes[0].package | Should -Be $Pkg
+    }
+}
+
+Describe 'Python tools that are x64 only' {
+    It 'accepts an ARM64 uv launcher, but not an ARM64 binary from winget' {
+        InModuleScope ToolInstall {
+            $arm = (Get-TIPlatformInfo).PSObject.Copy(); $arm.NativeArch = 'arm64'
+            Mock Get-TIBinaryArchitecture { [pscustomobject]@{ Architecture = 'arm64'; Architectures = @('arm64'); Runtime = $null } }
+            $exe = Join-Path $TestDrive 'fab.exe'; Set-Content -LiteralPath $exe -Value 'x'
+            foreach ($case in @(@('uv', $true), @('winget', $false))) {
+                $tool = [pscustomobject]@{ verify = [pscustomobject]@{ type = 'exists' }; recipes = @([pscustomobject]@{ mechanism = $case[0] }) }
+                (Invoke-TIVerifyCommand -Tool $tool -BinaryPath $exe -PlannedArch x64 -Platform $arm).Passed | Should -Be $case[1] -Because $case[0]
+            }
+        }
+    }
+    It 'asks uv for x64 Python on ARM64 and not on x64' {
+        InModuleScope ToolInstall {
+            $recipe = (Get-TIRecipe -Command fab).recipes[0]
+            $arm = (Get-TIPlatformInfo).PSObject.Copy(); $arm.NativeArch = 'arm64'
+            $x64 = (Get-TIPlatformInfo).PSObject.Copy(); $x64.NativeArch = 'x64'
+            Mock Resolve-TIMechanismExecutable { 'uv' }
+            ((Get-TIInstallCommandSpec -Recipe $recipe -Scope CurrentUser -Arch x64 -Platform $arm).Arguments -join ' ') | Should -Be 'tool install --python cpython-3.13-windows-x86_64-none ms-fabric-cli'
+            ((Get-TIInstallCommandSpec -Recipe $recipe -Scope CurrentUser -Arch x64 -Platform $x64).Arguments -join ' ') | Should -Be 'tool install ms-fabric-cli'
+        }
+    }
+}
+
+Describe 'Microsoft MXC executables' {
+    BeforeAll {
+        # An npm global folder outside %APPDATA%\npm, with both architectures side by side as in the real package.
+        $script:prefix = Join-Path $TestDrive 'npm-global'
+        foreach ($a in 'x64', 'arm64') {
+            $d = Join-Path $prefix "node_modules\@microsoft\mxc-sdk\bin\$a"
+            New-Item -ItemType Directory -Path $d -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d 'wxc-exec.exe') -Value $a
+        }
+    }
+    It 'maps <Cmd> to the npm package' -ForEach @(
+        @{ Cmd = 'wxc-exec' }, @{ Cmd = 'mxc-diagnostic-console' }, @{ Cmd = 'wxc-windows-sandbox-daemon' },
+        @{ Cmd = 'wxc-windows-sandbox-guest' }, @{ Cmd = 'wxc-wslc-daemon' }, @{ Cmd = 'wxc-test-proxy' }
+    ) {
+        $t = Get-TIRecipe -Command $Cmd
+        $t.id | Should -Be 'mxc'
+        $t.recipes[0].package | Should -Be '@microsoft/mxc-sdk'
+    }
+    It 'finds the <Arch> build in a custom npm folder' -ForEach @(@{ Arch = 'x64' }, @{ Arch = 'arm64' }) {
+        InModuleScope ToolInstall -Parameters @{ A = $Arch; P = $prefix } {
+            $arch = $A; $prefix = $P
+            $recipe = (Get-TIRecipe -Command wxc-exec).recipes[0]
+            Mock Get-TIPlatformInfo { [pscustomobject]@{ NativeArch = $arch } }
+            Mock Invoke-TIExternalProbe { $prefix }
+            $found = Find-TIBinary -CommandName 'wxc-exec' -Recipe $recipe
+            $found.Path | Should -Be (Join-Path $prefix "node_modules\@microsoft\mxc-sdk\bin\$arch\wxc-exec.exe")
+        }
     }
 }
 

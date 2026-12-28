@@ -1,14 +1,14 @@
 # ToolInstall Shipped Catalog (Windows)
 
-Generated from `Catalog/windows.json` (version 2026.12.27, schema 1, date 2026-12-26).
+Generated from `Catalog/windows.json` (version 2026.12.28.2, schema 1, date 2026-12-28).
 
-ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
+ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
 
 ## Summary
 
-- **Tools**: 291
-- **Unique commands**: 390
-- **Native ARM64 packages**: 136
+- **Tools**: 310
+- **Unique commands**: 416
+- **Native ARM64 packages**: 141
 
 ## Tools
 
@@ -16,19 +16,26 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1Password CLI (`1password-cli`) | `op` | security | winget | `AgileBits.1Password.CLI` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | 7-Zip (`7zip`) | `7z` | cli | winget | `7zip.7zip` | x64, arm64, x86, arm | AllUsers | `%ProgramFiles%\7-Zip` |
+| Microsoft Agent 365 CLI (`a365`) | `a365` | ai | dotnet-tool | `Microsoft.Agents.A365.DevTools.Cli` | any | CurrentUser | `%USERPROFILE%\.dotnet\tools` |
 | act (`act`) | `act` | ci | winget | `nektos.act` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | age (`age`) | `age`, `age-keygen` | security | winget | `FiloSottile.age` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Amazon Bedrock AgentCore CLI (`agentcore`) | `agentcore` | ai | npm | `@aws/agentcore` | any | CurrentUser | `%APPDATA%\npm` |
 | AI Shell (`ai-shell`) | `aish` | ai | winget | `Microsoft.AIShell` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | AIChat (`aichat`) | `aichat` | ai | winget | `sigoden.AIChat` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | aider (`aider`) | `aider` | ai | uv | `aider-chat` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | OWASP Amass (`amass`) | `amass` | security | winget | `OWASP.Amass` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Amp (`amp`) | `amp` | ai | npm | `@ampcode/cli` | any | CurrentUser | `%APPDATA%\npm` |
+| Google Antigravity CLI (`antigravity-cli`) | `agy` | ai | winget | `Google.AntigravityCLI` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Argo CD CLI (`argocd`) | `argocd` | kubernetes | winget | `argoproj.argocd` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Aspire CLI (`aspire`) | `aspire` | cloud | winget | `Microsoft.Aspire` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | ast-grep (`ast-grep`) | `ast-grep`, `sg` | cli | npm | `@ast-grep/cli` | any | CurrentUser | `%APPDATA%\npm` |
+| Microsoft 365 Agents Toolkit CLI (`atk`) | `atk`, `teamsapp` | ai | npm | `@microsoft/m365agentstoolkit-cli` | any | CurrentUser | `%APPDATA%\npm` |
 | MongoDB Atlas CLI (`atlas-cli`) | `atlas` | data | winget | `MongoDB.MongoDBAtlasCLI` | x64 | AllUsers | `%ProgramFiles(x86)%\MongoDB Atlas CLI` |
 | Autologon (`autologon`) | `autologon` | sysadmin | winget | `Microsoft.Sysinternals.Autologon` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Autoruns (`autoruns`) | `autoruns`, `autorunsc` | sysadmin | winget | `Microsoft.Sysinternals.Autoruns` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| AWS CDK (`aws-cdk`) | `cdk` | iac | npm | `aws-cdk` | any | CurrentUser | `%APPDATA%\npm` |
 | AWS CLI (`aws-cli`) | `aws` | cloud | winget | `Amazon.AWSCLI` | x64 | CurrentUser, AllUsers | *discovered* |
+| AWS Elastic Beanstalk CLI (`aws-eb`) | `eb`, `ebp` | cloud | uv | `awsebcli` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | AWS SAM CLI (`aws-sam`) | `sam` | cloud | winget | `Amazon.SAM-CLI` | x64 | AllUsers | *discovered* |
 | AzCopy (`azcopy`) | `azcopy` | cloud | winget | `Microsoft.Azure.AZCopy.10` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Azure Developer CLI (`azd`) | `azd` | cloud | winget | `Microsoft.Azd` | x64 | *installer decides* | *discovered* |
@@ -45,9 +52,11 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | Buf (`buf`) | `buf` | api | winget | `bufbuild.buf` | arm64, x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Bun (`bun`) | `bun`, `bunx` | runtime | winget | `Oven-sh.Bun` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Caddy (`caddy`) | `caddy` | api | winget | `CaddyServer.Caddy` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| AWS CloudFormation Linter (`cfn-lint`) | `cfn-lint` | iac | uv | `cfn-lint` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | Checkov (`checkov`) | `checkov` | security | uv | `checkov` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | Chocolatey (`choco`) | `choco` | package-manager | winget | `Chocolatey.Chocolatey` | x86 | AllUsers | *discovered* |
 | Google Chrome (`chrome`) | `chrome` | browser | winget | `Google.Chrome` | x64, arm64, x86 | AllUsers | `%ProgramFiles%\Google\Chrome\Application` |
+| clasp (Google Apps Script) (`clasp`) | `clasp` | cli | npm | `@google/clasp` | any | CurrentUser | `%APPDATA%\npm` |
 | Claude Code (`claude-code`) | `claude` | ai | winget | `Anthropic.ClaudeCode` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | cloudflared (`cloudflared`) | `cloudflared` | network | winget | `Cloudflare.cloudflared` | x64, x86 | AllUsers | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | CMake (`cmake`) | `cmake`, `ctest`, `cpack` | build | winget | `Kitware.CMake` | x64, arm64, x86 | AllUsers | `%ProgramFiles%\CMake\bin` |
@@ -86,10 +95,12 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | Everything CLI (`everything-cli`) | `es` | sysadmin | winget | `voidtools.Everything.Cli` | x64, arm64, x86, arm | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | ExifTool (`exiftool`) | `exiftool` | media | winget | `OliverBetz.ExifTool` | x64, x86 | CurrentUser, AllUsers | `%LOCALAPPDATA%\Programs\ExifTool`<br>`%ProgramFiles%\ExifTool` |
 | eza (`eza`) | `eza` | cli | winget | `eza-community.eza` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Microsoft Fabric CLI (`fabric-cli`) | `fab` | data | uv | `ms-fabric-cli` | x64 | CurrentUser | `%USERPROFILE%\.local\bin` |
 | Fastfetch (`fastfetch`) | `fastfetch` | cli | winget | `Fastfetch-cli.Fastfetch` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | fd (`fd`) | `fd` | cli | winget | `sharkdp.fd` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | FFmpeg (`ffmpeg`) | `ffmpeg`, `ffprobe`, `ffplay` | media | winget | `Gyan.FFmpeg` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | ffuf (`ffuf`) | `ffuf` | security | winget | `ffuf.ffuf` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Firebase CLI (`firebase`) | `firebase` | cloud | npm | `firebase-tools` | any | CurrentUser | `%APPDATA%\npm` |
 | Flux CLI (`flux`) | `flux` | kubernetes | winget | `FluxCD.Flux` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | flyctl (`flyctl`) | `flyctl` | cloud | winget | `Fly-io.flyctl` | arm64, x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Fast Node Manager (`fnm`) | `fnm` | runtime | winget | `Schniz.fnm` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
@@ -97,6 +108,7 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | fx (`fx`) | `fx` | data | npm | `fx` | any | CurrentUser | `%APPDATA%\npm` |
 | fzf (`fzf`) | `fzf` | cli | winget | `junegunn.fzf` | x64, arm64 | AllUsers | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Google Cloud SDK (`gcloud`) | `gcloud`, `gsutil`, `bq` | cloud | winget | `Google.CloudSDK` | x86 | AllUsers | *discovered* |
+| Gemini API CLI (`gemini-api`) | `gemini-api` | ai | winget | `Google.GeminiAPICLI` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Gemini CLI (`gemini-cli`) | `gemini` | ai | npm | `@google/gemini-cli` | any | CurrentUser | `%APPDATA%\npm` |
 | GitHub CLI (`gh`) | `gh` | vcs | winget | `GitHub.cli` | x64, arm64, x86 | AllUsers | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Git (`git`) | `git` | vcs | winget | `Git.Git` | x64, arm64 | CurrentUser, AllUsers | `%ProgramFiles%\Git\cmd`<br>`%LOCALAPPDATA%\Programs\Git\cmd` |
@@ -114,6 +126,8 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | grpcurl (`grpcurl`) | `grpcurl` | api | winget | `fullstorydev.grpcurl` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Grype (`grype`) | `grype` | security | winget | `Anchore.Grype` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | gsudo (`gsudo`) | `gsudo` | shell | winget | `gerardog.gsudo` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| gws (community Google Workspace CLI) (`gws`) | `gws` | cli | winget | `Google.WorkspaceCLI` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Google Workspace CLI (`gwscli`) | `gwscli` | cli | npm | `@googleworkspace/gwscli` | any | CurrentUser | `%APPDATA%\npm` |
 | hadolint (`hadolint`) | `hadolint` | containers | winget | `hadolint.hadolint` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Handle (`handle`) | `handle` | sysadmin | winget | `Microsoft.Sysinternals.Handle` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Harlequin (`harlequin`) | `harlequin` | data | uv | `harlequin` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
@@ -170,6 +184,7 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | MongoDB Database Tools (`mongodb-tools`) | `mongodump`, `mongorestore`, `mongoexport`, `mongoimport` | data | winget | `MongoDB.DatabaseTools` | x64 | AllUsers | `%ProgramFiles%\MongoDB\Tools\100\bin` |
 | MongoDB Shell (`mongosh`) | `mongosh` | data | winget | `MongoDB.Shell` | x64 | AllUsers | *discovered* |
 | MSYS2 (`msys2`) | `msys2` | build | winget | `MSYS2.MSYS2` | x64, arm64 | CurrentUser, AllUsers | *discovered* |
+| Microsoft MXC (eXecution Containers) (`mxc`) | `wxc-exec`, `mxc-diagnostic-console`, `wxc-windows-sandbox-daemon`, `wxc-windows-sandbox-guest`, `wxc-wslc-daemon`, `wxc-test-proxy` | containers | npm | `@microsoft/mxc-sdk` | x64, arm64 | CurrentUser | `%APPDATA%\npm\node_modules\@microsoft\mxc-sdk\bin\{arch}` |
 | mycli (`mycli`) | `mycli` | data | uv | `mycli` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | mypy (`mypy`) | `mypy` | python | uv | `mypy` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | MySQL (`mysql`) | `mysql`, `mysqldump` | data | winget | `Oracle.MySQL` | x64 | AllUsers | *discovered* |
@@ -254,6 +269,7 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | Streamlit (`streamlit`) | `streamlit` | data | uv | `streamlit` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | Strings (`strings`) | `strings` | security | winget | `Microsoft.Sysinternals.Strings` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Supabase CLI (`supabase`) | `supabase` | cloud | npm | `supabase` | any | CurrentUser | `%APPDATA%\npm` |
+| Azure Static Web Apps CLI (`swa`) | `swa` | cloud | npm | `@azure/static-web-apps-cli` | any | CurrentUser | `%APPDATA%\npm` |
 | Syft (`syft`) | `syft` | security | winget | `Anchore.Syft` | arm64, x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Sysinternals Suite (`sysinternals-suite`) | `procexp`, `procmon`, `autoruns`, `psexec`, `pslist`, `pskill`, `tcpview`, `sigcheck`, `handle`, `strings`, `procdump`, `accesschk` | sysadmin | winget | `Microsoft.Sysinternals.Suite` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Sysmon (`sysmon`) | `sysmon` | sysadmin | winget | `Microsoft.Sysinternals.Sysmon` | x64, arm64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
@@ -265,6 +281,7 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | Terraform (`terraform`) | `terraform` | iac | winget | `Hashicorp.Terraform` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Tesseract OCR (`tesseract`) | `tesseract` | media | winget | `UB-Mannheim.TesseractOCR` | x64, x86 | *installer decides* | `%ProgramFiles%\Tesseract-OCR` |
 | TFLint (`tflint`) | `tflint` | iac | winget | `TerraformLinters.tflint` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Azure DevOps extension CLI (`tfx`) | `tfx` | cli | npm | `tfx-cli` | any | CurrentUser | `%APPDATA%\npm` |
 | tokei (`tokei`) | `tokei` | cli | winget | `XAMPPRocky.Tokei` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Trivy (`trivy`) | `trivy` | security | winget | `AquaSecurity.Trivy` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | TypeScript (`typescript`) | `tsc` | node | npm | `typescript` | any | CurrentUser | `%APPDATA%\npm` |
@@ -283,6 +300,7 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | watchexec (`watchexec`) | `watchexec` | cli | winget | `watchexec.watchexec` | arm64, x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Wget (`wget`) | `wget` | cli | winget | `JernejSimoncic.Wget` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Whois (Sysinternals) (`whois`) | `whois` | network | winget | `Microsoft.Sysinternals.Whois` | arm64, x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| Windows App Development CLI (`winapp`) | `winapp` | build | winget | `Microsoft.WinAppCli` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WindowsApps`<br>`%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | WinDbg (`windbg`) | `windbg` | sysadmin | winget | `Microsoft.WinDbg` | x64, arm64, x86 | *installer decides* | *discovered* |
 | Windows Terminal (`windows-terminal`) | `wt` | shell | winget | `Microsoft.WindowsTerminal` | x64, arm64, x86 | CurrentUser | *discovered* |
 | Windows Package Manager (`winget`) | `winget` | package-manager | preinstalled | `Microsoft.DesktopAppInstaller` | x64, arm64 | AllUsers | *discovered* |
@@ -292,6 +310,7 @@ ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT p
 | WinSCP (`winscp`) | `winscp` | network | winget | `WinSCP.WinSCP` | x86 | CurrentUser, AllUsers | *discovered* |
 | WireGuard (`wireguard`) | `wireguard`, `wg` | network | winget | `WireGuard.WireGuard` | x64, arm64, x86 | AllUsers | *discovered* |
 | Wireshark (`wireshark`) | `wireshark`, `tshark`, `dumpcap` | network | winget | `WiresharkFoundation.Wireshark` | x64 | AllUsers | `%ProgramFiles%\Wireshark` |
+| Microsoft Work IQ CLI (`workiq`) | `workiq` | ai | npm | `@microsoft/workiq` | any | CurrentUser | `%APPDATA%\npm` |
 | Wrangler (Cloudflare) (`wrangler`) | `wrangler` | cloud | npm | `wrangler` | any | CurrentUser | `%APPDATA%\npm` |
 | Windows Subsystem for Linux (`wsl`) | `wsl` | virtualization | winget | `Microsoft.WSL` | x64, arm64 | *installer decides* | *discovered* |
 | x64dbg (`x64dbg`) | `x64dbg`, `x32dbg`, `x96dbg` | security | winget | `x64dbg.x64dbg` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |

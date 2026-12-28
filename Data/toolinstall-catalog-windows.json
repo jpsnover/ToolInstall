@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "version": "2026.12.27",
+  "version": "2026.12.28.2",
   "os": "windows",
   "osTarget": "Windows 11",
-  "generated": "2026-12-26",
-  "description": "ToolInstall seed catalog: 290 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.",
+  "generated": "2026-12-28",
+  "description": "ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.",
   "status": {
     "selection": "Curated by judgment. Not ranked by usage data.",
     "packageIds": "Every winget id was matched to a directory in microsoft/winget-pkgs and its latest installer manifest was read on the generated date. npm and PyPI names were confirmed against their registries.",
@@ -14,20 +14,21 @@
     "paths": "path.hints are present only where the location is known; otherwise the engine must discover it."
   },
   "summary": {
-    "tools": 290,
-    "commands": 389,
+    "tools": 310,
+    "commands": 416,
     "byMechanism": {
       "preinstalled": 1,
-      "winget": 231,
-      "uv": 32,
-      "npm": 26
+      "winget": 237,
+      "uv": 35,
+      "npm": 36,
+      "dotnet-tool": 1
     },
     "byCommandsSource": {
-      "curated": 71,
-      "manifest": 213,
+      "curated": 73,
+      "manifest": 231,
       "partial": 6
     },
-    "nativeArm64": 135,
+    "nativeArm64": 141,
     "commandsWithSeveralProviders": {
       "autoruns": [
         "autoruns",
@@ -602,6 +603,646 @@
             "source": "winget-pkgs",
             "manifestVersion": "1.176.0",
             "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "a365",
+      "name": "Microsoft Agent 365 CLI",
+      "category": "ai",
+      "commands": [
+        "a365"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "a365",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "dotnet-tool",
+          "package": "Microsoft.Agents.A365.DevTools.Cli",
+          "source": "nuget",
+          "requires": [
+            "dotnet"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "dotnet-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.dotnet\\tools"
+            ],
+            "persist": "toolinstall"
+          },
+          "runtime": "dotnet >=10",
+          "provenance": {
+            "source": "nuget.org",
+            "manifestVersion": "3.0.6",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "agentcore",
+      "name": "Amazon Bedrock AgentCore CLI",
+      "category": "ai",
+      "commands": [
+        "agentcore"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "agentcore",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@aws/agentcore",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=20.12.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.8.0",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "antigravity-cli",
+      "name": "Google Antigravity CLI",
+      "category": "ai",
+      "commands": [
+        "agy"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "agy",
+        "args": [
+          "--version"
+        ]
+      },
+      "notes": "Replaces Gemini CLI for free and Google AI Pro and Ultra accounts.",
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Google.AntigravityCLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "scopes": [],
+          "installerTypes": [
+            "portable"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "1.6.4",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "aspire",
+      "name": "Aspire CLI",
+      "category": "cloud",
+      "commands": [
+        "aspire"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "aspire",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.Aspire",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "scopes": [],
+          "installerTypes": [
+            "zip/portable"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "17.0.2",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "atk",
+      "name": "Microsoft 365 Agents Toolkit CLI",
+      "category": "ai",
+      "commands": [
+        "atk",
+        "teamsapp"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "atk",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@microsoft/m365agentstoolkit-cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node ^20.19.0 || >=22.12.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.1.19",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "aws-cdk",
+      "name": "AWS CDK",
+      "category": "iac",
+      "commands": [
+        "cdk"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "cdk",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "aws-cdk",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "2.1152.0",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "aws-eb",
+      "name": "AWS Elastic Beanstalk CLI",
+      "category": "cloud",
+      "commands": [
+        "eb",
+        "ebp"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "eb",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "awsebcli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "3.27.9",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "cfn-lint",
+      "name": "AWS CloudFormation Linter",
+      "category": "iac",
+      "commands": [
+        "cfn-lint"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "cfn-lint",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "cfn-lint",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python <3.16,>=3.11",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.64.0",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "fabric-cli",
+      "name": "Microsoft Fabric CLI",
+      "category": "data",
+      "commands": [
+        "fab"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "fab",
+        "args": [
+          "--version"
+        ]
+      },
+      "notes": "x64 only: psutil 7.0.0, which it needs, has no Windows ARM64 wheel. On ARM64 it is installed with x64 Python.",
+      "recipes": [
+        {
+          "mechanism": "uv",
+          "package": "ms-fabric-cli",
+          "source": "pypi",
+          "requires": [
+            "uv"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "uv-tool"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%USERPROFILE%\\.local\\bin"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "python <3.15,>=3.10",
+          "provenance": {
+            "source": "pypi.org",
+            "manifestVersion": "1.9.0",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "swa",
+      "name": "Azure Static Web Apps CLI",
+      "category": "cloud",
+      "commands": [
+        "swa"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "swa",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@azure/static-web-apps-cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=18.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "2.1.0",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "tfx",
+      "name": "Azure DevOps extension CLI",
+      "category": "cli",
+      "commands": [
+        "tfx"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "tfx",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "tfx-cli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=20.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "0.24.2",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "winapp",
+      "name": "Windows App Development CLI",
+      "category": "build",
+      "commands": [
+        "winapp"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "winapp",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Microsoft.WinAppCli",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "scopes": [],
+          "installerTypes": [
+            "msix",
+            "zip/portable"
+          ],
+          "minOS": "10.0.19045.0",
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WindowsApps",
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.9.0",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "workiq",
+      "name": "Microsoft Work IQ CLI",
+      "category": "ai",
+      "commands": [
+        "workiq"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "workiq",
+        "args": [
+          "--version"
+        ]
+      },
+      "notes": "Full use needs a Microsoft 365 Copilot license.",
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@microsoft/workiq",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=16.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.0.1",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -1360,6 +2001,55 @@
             "source": "winget-pkgs",
             "manifestVersion": "2026.12.2",
             "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "clasp",
+      "name": "clasp (Google Apps Script)",
+      "category": "cli",
+      "commands": [
+        "clasp"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "clasp",
+        "args": [
+          "--version"
+        ]
+      },
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@google/clasp",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=20.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "3.4.1",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -2509,6 +3199,56 @@
       "observations": []
     },
     {
+      "id": "firebase",
+      "name": "Firebase CLI",
+      "category": "cloud",
+      "commands": [
+        "firebase"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "firebase",
+        "args": [
+          "--version"
+        ]
+      },
+      "notes": "winget's Google.FirebaseCLI is x64 only and stuck at 14.11.0, so npm is used.",
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "firebase-tools",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "16.0.1",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
       "id": "flux",
       "name": "Flux CLI",
       "category": "kubernetes",
@@ -2740,6 +3480,55 @@
             "source": "winget-pkgs",
             "manifestVersion": "596.0.1",
             "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "gemini-api",
+      "name": "Gemini API CLI",
+      "category": "ai",
+      "commands": [
+        "gemini-api"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "gemini-api",
+        "args": [
+          "--version"
+        ]
+      },
+      "notes": "Stateless Gemini API client. Not the interactive Gemini CLI (gemini).",
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Google.GeminiAPICLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "scopes": [],
+          "installerTypes": [
+            "zip/portable"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.8.0",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -3329,6 +4118,104 @@
             "source": "winget-pkgs",
             "manifestVersion": "2.6.1",
             "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "gws",
+      "name": "gws (community Google Workspace CLI)",
+      "category": "cli",
+      "commands": [
+        "gws"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "gws",
+        "args": [
+          "--version"
+        ]
+      },
+      "notes": "Community project, not officially supported by Google. Google's official CLI is gwscli.",
+      "recipes": [
+        {
+          "mechanism": "winget",
+          "package": "Google.WorkspaceCLI",
+          "source": "winget",
+          "requires": [
+            "winget"
+          ],
+          "arch": [
+            "x64"
+          ],
+          "scopes": [],
+          "installerTypes": [
+            "zip/portable"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%LOCALAPPDATA%\\Microsoft\\WinGet\\Links",
+              "%ProgramFiles%\\WinGet\\Links"
+            ],
+            "persist": "manager"
+          },
+          "provenance": {
+            "source": "winget-pkgs",
+            "manifestVersion": "0.22.5",
+            "checked": "2026-12-28"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "gwscli",
+      "name": "Google Workspace CLI",
+      "category": "cli",
+      "commands": [
+        "gwscli"
+      ],
+      "commandsSource": "manifest",
+      "verify": {
+        "type": "run",
+        "command": "gwscli",
+        "args": [
+          "version"
+        ]
+      },
+      "notes": "The npm package is a launcher that downloads gwscli.exe from dl.google.com to ~/.gwscli on first run. It has no --version.",
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@googleworkspace/gwscli",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "any"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": null,
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm"
+            ],
+            "persist": "manager"
+          },
+          "runtime": "node >=22",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.0.0",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -5227,6 +6114,62 @@
             "source": "winget-pkgs",
             "manifestVersion": "20261216",
             "checked": "2026-12-23"
+          }
+        }
+      ],
+      "observations": []
+    },
+    {
+      "id": "mxc",
+      "name": "Microsoft MXC (eXecution Containers)",
+      "category": "containers",
+      "commands": [
+        "wxc-exec",
+        "mxc-diagnostic-console",
+        "wxc-windows-sandbox-daemon",
+        "wxc-windows-sandbox-guest",
+        "wxc-wslc-daemon",
+        "wxc-test-proxy"
+      ],
+      "commandsSource": "curated",
+      "verify": {
+        "type": "run",
+        "command": "wxc-exec",
+        "args": [
+          "--help"
+        ]
+      },
+      "notes": "The executables ship inside the npm SDK package, which declares no npm commands, so ToolInstall adds their folder to PATH. wxc-exec has no --version. Release builds send required diagnostic data to Microsoft.",
+      "recipes": [
+        {
+          "mechanism": "npm",
+          "package": "@microsoft/mxc-sdk",
+          "source": "npmjs",
+          "requires": [
+            "node"
+          ],
+          "arch": [
+            "x64",
+            "arm64"
+          ],
+          "scopes": [
+            "CurrentUser"
+          ],
+          "installerTypes": [
+            "npm-global"
+          ],
+          "minOS": "10.0.26100.0",
+          "path": {
+            "hints": [
+              "%APPDATA%\\npm\\node_modules\\@microsoft\\mxc-sdk\\bin\\{arch}"
+            ],
+            "persist": "toolinstall"
+          },
+          "runtime": "node >=24.0.0",
+          "provenance": {
+            "source": "registry.npmjs.org",
+            "manifestVersion": "1.3.0",
+            "checked": "2026-12-28"
           }
         }
       ],

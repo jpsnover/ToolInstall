@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolInstall.psm1'
-    ModuleVersion     = '0.3.2'
+    ModuleVersion     = '0.3.3'
     GUID              = '15c113a4-8e18-48b0-831e-a1d8fe0b9f73'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -85,7 +85,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolInstall', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.2: when Notepad is missing (as in Windows Sandbox), notepad offers Notepad++ in its place and adds a notepad alias to the PowerShell profile, never when Notepad is installed; packages found by search no longer outrank the reviewed catalog, so chrome no longer offers Dichromate.'
+            ReleaseNotes = '0.3.3: 20 more command-line tools: Microsoft MXC (wxc-exec); Google gwscli, gws, gemini-api, firebase, clasp and agy; Microsoft workiq, atk, swa, tfx, fab, a365, aspire and winapp; AWS cdk, agentcore, eb and cfn-lint. Finds npm tools whose programs are inside the package, in any npm global folder.'
         }
     }
 }

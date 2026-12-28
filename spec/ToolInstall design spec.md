@@ -123,7 +123,7 @@ Typos must not become installs or LLM calls. A name within edit distance 2 of an
 
 The mapping is many-to-many. One package provides several commands (`node`, `npm`, `npx`), and one command has several providers (`python`, `java`). When more than one recipe fits, the prompt lists them and remembers the choice in the learned catalog.
 
-A bare machine has no API key and possibly no index, so the shipped catalog has to cover the bootstrap set by itself. That is the purpose of the seed file of 291 Windows tools.
+A bare machine has no API key and possibly no index, so the shipped catalog has to cover the bootstrap set by itself. That is the purpose of the seed file of 310 Windows tools.
 
 ## Catalog: the generated data file
 
@@ -192,7 +192,7 @@ Recipes describe how to install; observations record that it worked on a specifi
 
 The module also renders `CATALOG.md` from the JSON at build time, as the human-readable document of commands, mechanisms and locations.
 
-The Windows seed, `Catalog/windows.json`, holds 291 tools and 390 commands chosen for developers, AI coders, IT pros, security and data work on Windows 11. 232 recipes use winget, 32 use `uv tool`, 26 use npm, and winget itself is the preinstalled root. 136 packages publish a native ARM64 build. Every package id was matched against winget-pkgs, the npm registry or PyPI on 2026-12-23. No recipe has been install-tested, so `observations` is empty throughout.
+The Windows seed, `Catalog/windows.json`, holds 310 tools and 416 commands chosen for developers, AI coders, IT pros, security and data work on Windows 11. 237 recipes use winget, 35 use `uv tool`, 36 use npm, 1 uses `dotnet tool`, and winget itself is the preinstalled root. 141 packages publish a native ARM64 build. Every package id was matched against winget-pkgs, the npm registry or PyPI on 2026-12-23. No recipe has been install-tested, so `observations` is empty throughout.
 
 Building the seed tested the resolution rules. Of 266 winget ids written from a model’s recall, 15 did not exist: 3 had moved to another publisher and 12 were dropped. One npm package no longer shipped a command it was assumed to provide. Validation against the index caught every one.
 
@@ -294,7 +294,7 @@ The resumed command never depends on `PATH`, because the shim invokes the binary
 
 Locating the binary, in order:
 
-1. The recipe’s `path.hints`, expanded for the scope used.
+1. The recipe’s `path.hints`, expanded for the scope used. `{arch}` in a hint becomes the machine's own architecture (`x64`, `arm64`), and npm hints are also tried under `npm prefix -g`.
 2. The package manager’s own answer: the winget links directory, `scoop which`, `brew --prefix`, `npm prefix -g`, `uv tool dir --bin`.
 3. On Windows, a before-and-after diff of the user and machine `Path` values in the registry.
 4. A bounded search of the install root reported by the package manager.
