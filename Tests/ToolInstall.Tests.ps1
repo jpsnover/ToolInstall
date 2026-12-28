@@ -243,6 +243,8 @@ Describe 'Error messages' {
     }
     It 'keep their layout in the default view at the prompt' {
         # Without a script file, as at the prompt. PowerShell 7 joins the lines of an error that comes from a file.
+        # GitHub sets Stop, and then Windows PowerShell throws at the first error line of the child process.
+        $ErrorActionPreference = 'Continue'
         foreach ($line in 'Update-TICatalog -SourceUri .\no-such.json', 'Install-Tool no-such-one', 'no-such-cmd-xyz') {
             $text = "`$env:TOOLINSTALL_DATA_DIR = '$env:TOOLINSTALL_DATA_DIR'; Import-Module '$ModulePath'; `$null = Set-TIConfig -CatalogUpdates Off; Enable-TI; try { $line } catch { `$_ | Out-String }; if (`$Error) { `$Error[0] | Out-String }"
             $out = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $text 2>&1 | Out-String) -replace "$([char]27)\[[0-9;]*m"
