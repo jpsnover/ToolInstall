@@ -1807,12 +1807,13 @@ Describe 'Notepad++ in place of a missing Notepad' {
 Describe 'Search results saved after an attempt' {
     BeforeAll {
         function Set-SavedSearchResult([string]$Command, [string]$Result, [hashtable]$Preferences = @{}) {
+            $arch = InModuleScope ToolInstall { (Get-TIPlatformInfo).NativeArch }   # results from another architecture do not count
             $tool = @{
                 id = 'dichromate-browser'; name = 'Dichromate'; category = 'discovered'; commands = @($Command); commandsSource = 'manifest'
                 verify = @{ type = 'exists'; command = $Command }
-                recipes = @(@{ mechanism = 'winget'; package = 'Dichromate.Browser'; source = 'winget'; requires = @('winget'); arch = @('arm64'); scopes = @(); minOS = $null
+                recipes = @(@{ mechanism = 'winget'; package = 'Dichromate.Browser'; source = 'winget'; requires = @('winget'); arch = @($arch); scopes = @(); minOS = $null
                         path = @{ hints = @(); persist = 'manager' }; provenance = @{ source = 'index'; publisher = 'The Dichromate Authors'; checked = '2026-12-26' } })
-                observations = @(@{ date = '2026-12-26'; osVersion = '10.0.28000.0'; arch = 'arm64'; scope = 'AllUsers'; mechanism = 'winget'; package = 'Dichromate.Browser'; result = $Result; catalogVersion = '2026.12.26' })
+                observations = @(@{ date = '2026-12-26'; osVersion = '10.0.28000.0'; arch = $arch; scope = 'AllUsers'; mechanism = 'winget'; package = 'Dichromate.Browser'; result = $Result; catalogVersion = '2026.12.26' })
             }
             @{ schema = 1; os = 'windows'; generated = '2026-12-26'; preferences = $Preferences; tools = @($tool) } | ConvertTo-Json -Depth 10 |
                 Set-Content (Join-Path $env:TOOLINSTALL_DATA_DIR 'learned.json')

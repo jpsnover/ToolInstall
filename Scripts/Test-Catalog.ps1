@@ -93,7 +93,13 @@ $mine = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($i % $Of -eq $Shard) { $al
 Write-Host "${arch}: $($mine.Count) of $($all.Count) tools (part $Shard of $Of)."
 
 Write-Host 'Adding winget, Node.js, uv and the .NET SDK if they are missing.'
-Install-Tool winget, node, uv, dotnet -Confirm:$false | Out-Host
+foreach ($p in 'winget', 'node', 'uv', 'dotnet') {
+    try { Install-Tool $p -Confirm:$false | Out-Host }
+    catch {
+        $why = "$($_.Exception.Message)`n$(Get-TIFailure | Select-Object -First 1 | ConvertTo-Json -Depth 6)"
+        Write-Host $why; Write-Annotation error "Could not install $p" $why.Substring(0, [Math]::Min(3500, $why.Length)); throw
+    }
+}
 foreach ($c in 'winget', 'npm', 'uv', 'dotnet') {
     if (-not (Get-Command $c -CommandType Application -ErrorAction Ignore)) { Write-Annotation error "Missing $c" "$c could not be installed on this runner."; throw "$c is missing." }
 }
