@@ -14,7 +14,7 @@ function Install-Tool {
     .EXAMPLE
         Install-Tool -Id ripgrep, jq, gh
     .EXAMPLE
-        Install-Tool -Id nodejs -Scope AllUsers -WhatIf
+        Install-Tool -Id node -Scope AllUsers -WhatIf
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
