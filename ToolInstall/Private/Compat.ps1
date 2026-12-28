@@ -55,7 +55,7 @@ function Get-TIHostPath {
     # The PowerShell executable to start for a child. In Windows PowerShell the current process can be the
     # ISE, which cannot run commands, so use powershell.exe itself.
     if ($PSVersionTable.PSVersion.Major -lt 6) { return (Join-Path $PSHOME 'powershell.exe') }
-    return [Environment]::ProcessPath
+    return [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName   # [Environment]::ProcessPath needs PowerShell 7.2
 }
 
 function New-TIPipeServer {

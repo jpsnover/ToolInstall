@@ -24,7 +24,7 @@ Goals:
 - Nothing installs without consent, either an explicit answer or an auto-consent window the user configured and did not interrupt, and nothing faults in a non-interactive session unless policy allows it.
 - Every successful install adds evidence to the catalog: mechanism, package, architecture, OS version, scope and install location.
 - The catalog ships with the module, so a new machine resolves common tools with no search and no LLM.
-- Target is PowerShell 7.4 or later on Windows first, then macOS and Linux.
+- Target is PowerShell 7.0 or later on Windows first, then macOS and Linux.
 
 Non-goals:
 

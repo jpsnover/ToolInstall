@@ -1,4 +1,33 @@
 function Get-TIConfig {
+    <#
+    .SYNOPSIS
+        Shows ToolInstall's settings.
+    .DESCRIPTION
+        Returns the settings that are in effect: the defaults, then your own changes, then any limits from
+        machine policy. PolicyApplied says whether there is a policy. The help for Set-TIConfig explains
+        each setting.
+    .PARAMETER Raw
+        Returns your own settings and the defaults, without the limits of machine policy.
+    .PARAMETER IncludePolicy
+        Returns the settings in effect with more detail: the Setup and SetupHints settings, the policy
+        itself, and the commands and sources that it limits. Ignored with -Raw.
+    .EXAMPLE
+        Get-TIConfig
+
+        Shows the settings in effect.
+    .EXAMPLE
+        (Get-TIConfig).NeverFault
+
+        Lists the commands that ToolInstall never offers to install.
+    .EXAMPLE
+        Get-TIConfig -IncludePolicy | Select-Object PolicyApplied, Policy, PolicyDenyCommands
+
+        Shows what machine policy sets.
+    .OUTPUTS
+        ToolInstall.Config, or ToolInstall.UserConfig with -Raw.
+    .LINK
+        Set-TIConfig
+    #>
     [CmdletBinding()]
     param(
         [switch]$Raw,

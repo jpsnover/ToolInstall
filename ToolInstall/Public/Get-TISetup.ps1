@@ -1,10 +1,26 @@
 function Get-TISetup {
     <#
     .SYNOPSIS
-        Lists post-install setup steps and whether each is done, pending or skipped.
+        Lists the setup steps of a tool, and whether each one is done.
     .DESCRIPTION
-        With -Name, runs each step's check for that command's tool, so Status reflects the machine now.
-        Without -Name, lists every tool with recorded setup state, without running checks.
+        Some tools need more than an install: git needs your name, gh needs a sign-in, starship needs a line
+        in your profile. With -Name, each step is checked now. Without it, the command lists the steps of
+        every tool that has recorded setup on this PC, with the last recorded status, and checks nothing.
+    .PARAMETER Name
+        The command or catalog id of a tool, such as gh. It must be exact; case does not matter.
+    .EXAMPLE
+        Get-TISetup git
+
+        Checks whether git has the setup that it needs.
+    .EXAMPLE
+        Get-TISetup | Where-Object Status -eq 'pending'
+
+        Lists the setup that is still waiting for you.
+    .OUTPUTS
+        ToolInstall.SetupStatus. Status is done, needed, pending, skipped, failed or notRun. When says when
+        ToolInstall offers the step: install, beforeResume or onFailure.
+    .LINK
+        Invoke-TISetup
     #>
     [CmdletBinding()]
     param([Parameter(Position = 0)][string]$Name)

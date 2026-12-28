@@ -1,15 +1,43 @@
 function Submit-TIIssue {
     <#
     .SYNOPSIS
-        Files a saved failure as an issue in the ToolInstall GitHub repository: the latest one, or the one named by -Id.
+        Files a saved failure as an issue in the ToolInstall GitHub repository.
     .DESCRIPTION
-        Shows the report and asks before anything is sent. The issue is public and is filed from your own GitHub
-        account: through gh when it is signed in, otherwise through a pre-filled page in your browser.
-        -Force skips the question. If the same failure is already an open issue, its address is returned instead.
+        Shows the report and asks before anything is sent. The issue is public and is filed from your own
+        GitHub account: through gh when it is signed in, otherwise through a pre-filled page in your browser,
+        where you make the final click. If the same failure is already an open issue, its address is
+        returned instead.
+
+        User names, computer names, profile paths, email addresses and common token formats are removed
+        from the report, but check the text yourself before you agree.
+    .PARAMETER Id
+        The id of the report to file, from Get-TIFailure. The default is the newest one.
+    .PARAMETER Force
+        Files the report without asking. Use it only when you have read the report.
+    .PARAMETER AllowDuplicate
+        Files a new issue without looking for an open one about the same failure.
+    .PARAMETER WhatIf
+        Shows the title of the issue that would be filed, without sending anything.
+    .PARAMETER Confirm
+        Asks once more before the report is shown.
     .EXAMPLE
         Submit-TIIssue
+
+        Shows the newest report and asks whether to file it.
+    .EXAMPLE
+        Submit-TIIssue -Id 20261228-145127-234
+
+        Does the same for one particular report.
     .EXAMPLE
         Get-TIFailure | Select-Object -First 2 | Submit-TIIssue
+
+        Goes through the two newest reports, and asks about each.
+    .INPUTS
+        Objects with an Id property, such as those from Get-TIFailure.
+    .OUTPUTS
+        ToolInstall.IssueResult, with the properties Id, Title, Status and Url.
+    .LINK
+        Get-TIFailure
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(

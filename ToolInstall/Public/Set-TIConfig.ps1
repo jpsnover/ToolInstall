@@ -1,4 +1,111 @@
 function Set-TIConfig {
+    <#
+    .SYNOPSIS
+        Changes ToolInstall's settings for your account.
+    .DESCRIPTION
+        Saves the settings you give and leaves the others as they are. They apply at once and in new
+        sessions. Machine policy can limit some of them. The command returns the settings in effect.
+    .PARAMETER Scope
+        Who tools are installed for by default: CurrentUser, the initial setting, or AllUsers.
+    .PARAMETER AutoConsent
+        Off, the initial setting, always asks. CurrentUser or AllUsers replaces the question with a
+        countdown for installs in that scope: Enter installs at once, any other key opens the full prompt,
+        and otherwise the install starts when the time is up. It also becomes the scope used when you do
+        not choose one. Some plans always ask, such as those that need an administrator's password.
+    .PARAMETER AutoConsentDelaySeconds
+        How long the countdown lasts, in seconds. It must be more than 0. The initial setting is 10.
+    .PARAMETER AutoConsentTrust
+        Which tools the countdown may be used for. Catalog, the initial setting, allows only tools from the
+        catalog. Index also allows packages found by a search. Any also allows those proposed by a language
+        model or by your own resolver.
+    .PARAMETER FaultOrigin
+        Runspace, the initial setting, reacts only to commands typed at the prompt. Any also reacts to
+        missing commands inside scripts and functions.
+    .PARAMETER Mechanisms
+        The install methods that may be used. This replaces the whole list. On Windows the initial list is
+        winget, scoop, npm, uv, dotnet-tool, cargo.
+    .PARAMETER Resolvers
+        Where to look for a missing command, in order. This replaces the whole list. The initial list is
+        Shipped, Learned, Index, Llm. Leave out Index and Llm to use only the catalogs on this PC. Index and
+        Llm are used only if nothing before them knew the command. Resolvers that you add with
+        Register-TIResolver go in this list by name.
+    .PARAMETER LlmArguments
+        Saved for future use; it has no effect today. ToolInstall never sends the arguments of a command to a
+        language model, whatever this is set to.
+    .PARAMETER Unattended
+        $true allows installs with nobody at the keyboard, for the commands in -UnattendedAllowList only.
+        The initial setting is $false. Install-Tool does not need this.
+    .PARAMETER UnattendedAllowList
+        The commands that may be installed with nobody at the keyboard. This replaces the whole list. Use
+        exact command names, such as rg, not ids.
+    .PARAMETER MaxDepth
+        How many levels of dependencies a plan may have. It must be at least 1. The initial setting is 5.
+    .PARAMETER NeverFault
+        The commands that ToolInstall never offers to install. This replaces the whole list. To change part
+        of it, use -AddNeverFault and -RemoveNeverFault. Install-Tool ignores this list.
+    .PARAMETER AddNeverFault
+        Adds commands to the NeverFault list. Answering V at the prompt does the same.
+    .PARAMETER RemoveNeverFault
+        Removes commands from the NeverFault list.
+    .PARAMETER LlmConfig
+        The language model to ask about commands that nothing else knows. This is a hashtable with these keys:
+
+        - Provider: OpenAI, Anthropic or Ollama. Required.
+        - Model: the model name. Optional.
+        - Endpoint: the web address of the service. Optional.
+        - ApiKeyEnvVar: the name of the environment variable that holds your key, not the key itself.
+          Optional; the default is OPENAI_API_KEY or ANTHROPIC_API_KEY. Ollama needs none.
+
+        Use @{} to turn it off. The command name, operating system, architecture and allowed install
+        methods are sent to the service.
+    .PARAMETER Setup
+        Prompt, the initial setting, offers the setup that some tools need after they are installed. Skip
+        leaves all of it to you, and Invoke-TISetup does nothing either.
+    .PARAMETER SetupHints
+        $true, the initial setting, offers the missing setup when a tool fails for lack of it, such as a
+        sign-in. $false does not. It takes effect the next time Enable-TI runs in a new session.
+    .PARAMETER IssueReports
+        Prompt, the initial setting, asks whether to report a failure that looks like a problem in
+        ToolInstall. Off does not ask. Reports are still saved, and Submit-TIIssue still works.
+    .PARAMETER Reset
+        Goes back to the initial settings first, and then applies any others that you give.
+    .PARAMETER WhatIf
+        Shows which file would be saved, without saving it.
+    .PARAMETER Confirm
+        Asks before saving.
+    .EXAMPLE
+        Set-TIConfig -Scope AllUsers
+
+        Installs tools for everyone on the PC by default.
+    .EXAMPLE
+        Set-TIConfig -AutoConsent CurrentUser -AutoConsentDelaySeconds 5
+
+        Replaces the question with a five-second countdown, for installs for the current user.
+    .EXAMPLE
+        Set-TIConfig -AddNeverFault python, make
+
+        Never offers to install python or make.
+    .EXAMPLE
+        Set-TIConfig -Resolvers Shipped, Learned
+
+        Uses only the catalogs on this PC, and never searches online for an unknown command.
+    .EXAMPLE
+        Set-TIConfig -Unattended $true -UnattendedAllowList jq, rg
+
+        Lets jq and rg be installed when nobody is at the keyboard.
+    .EXAMPLE
+        Set-TIConfig -LlmConfig @{ Provider = 'Ollama'; Model = 'llama3.2' }
+
+        Asks a model that runs on this PC about unknown commands.
+    .EXAMPLE
+        Set-TIConfig -Reset
+
+        Goes back to the initial settings.
+    .OUTPUTS
+        ToolInstall.Config, the settings in effect.
+    .LINK
+        Get-TIConfig
+    #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [ValidateSet('CurrentUser', 'AllUsers')][string]$Scope,

@@ -1,4 +1,54 @@
 function Test-TIRecipe {
+    <#
+    .SYNOPSIS
+        Installs a tool, checks that it works, and uninstalls it again, to prove a catalog entry.
+    .DESCRIPTION
+        For people who maintain the catalog. It really installs and uninstalls the tool, without a
+        ToolInstall prompt, and records the result on this PC.
+
+        It does not check whether you already have the tool. If you do, it can be uninstalled at the end.
+        Use -KeepInstalled, or run it on a machine that you can throw away. What the tool needs, such as
+        Node.js for npm packages, must be installed already.
+    .PARAMETER Command
+        The command whose catalog entry to test, such as rg. If several tools provide it, the first one by
+        id is tested; use -Id to choose.
+    .PARAMETER Id
+        The catalog id to test, such as ripgrep.
+    .PARAMETER InputObject
+        A catalog entry to test, from Get-TIRecipe or Find-TIRecipe. It also accepts one that you made from
+        JSON, so you can test an entry before you add it to the catalog.
+    .PARAMETER Scope
+        Installs for CurrentUser, which is the default, or AllUsers. If the entry does not support that
+        scope, the other one is used. The Scope property of the result says which.
+    .PARAMETER KeepInstalled
+        Leaves the tool installed.
+    .PARAMETER WhatIf
+        Shows what would be tested, without installing anything.
+    .PARAMETER Confirm
+        Asks before each test.
+    .EXAMPLE
+        Test-TIRecipe -Id jq -WhatIf
+
+        Shows which package would be tested.
+    .EXAMPLE
+        Test-TIRecipe -Id jq
+
+        Installs jq, checks it and uninstalls it.
+    .EXAMPLE
+        Get-TIRecipe -Category kubernetes | Test-TIRecipe | Where-Object { -not $_.Passed }
+
+        Tests every Kubernetes tool and shows the ones that failed.
+    .EXAMPLE
+        Get-Content .\new-tool.json -Raw | ConvertFrom-Json | Test-TIRecipe -KeepInstalled
+
+        Tests an entry that is not in the catalog yet, and keeps the tool.
+    .INPUTS
+        Catalog entries, such as those from Get-TIRecipe.
+    .OUTPUTS
+        ToolInstall.RecipeTestResult. Passed is the overall result, and Errors says what went wrong.
+    .LINK
+        Get-TIRecipe
+    #>
     [CmdletBinding(DefaultParameterSetName = 'ByCommand', SupportsShouldProcess)]
     param(
         [Parameter(Mandatory, ParameterSetName = 'ByCommand', Position = 0)][string]$Command,

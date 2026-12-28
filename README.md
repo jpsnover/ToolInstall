@@ -29,10 +29,10 @@ Install-Tool ripgrep, jq, gh
 
 ## Install
 
-Requires PowerShell 7.4 or later, or Windows PowerShell 5.1 with .NET Framework 4.7.1 or later. Windows is
+Requires PowerShell 7.0 or later, or Windows PowerShell 5.1 with .NET Framework 4.7.1 or later. Windows is
 the only supported platform for now, on x64 and ARM64.
 
-In PowerShell 7:
+In PowerShell 7 (before 7.4, use `Install-Module` instead):
 
 ```powershell
 Install-PSResource ToolInstall
@@ -48,10 +48,10 @@ Enable-TI -Persist
 ```
 
 Leave out `-Persist` to try it in one session. Importing the module does not change anything; only `Enable-TI` hooks
-command lookup, and `Install-Tool` works without it. In 5.1, `Enable-TI -SuggestOnly` is not available, and prompts
-need a console window, not the ISE.
+command lookup, and `Install-Tool` works without it. `Enable-TI -SuggestOnly` needs PowerShell 7.4 or later. In 5.1,
+prompts need a console window, not the ISE.
 
-To update, run `Update-PSResource ToolInstall` in PowerShell 7 or `Update-Module ToolInstall` in 5.1, then open a new window.
+To update, run `Update-PSResource ToolInstall` in PowerShell 7 or `Update-Module ToolInstall` in 5.1 and before 7.4, then open a new window.
 
 ### PCs without winget
 
@@ -144,6 +144,8 @@ with an older one.
 - Faults in non-interactive sessions never install unless machine policy allows it from an allowlist.
 
 ## Commands
+
+Every command has full help with examples, for instance `Get-Help Find-TIRecipe -Full`.
 
 | Command | Purpose |
 | --- | --- |

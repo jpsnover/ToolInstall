@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolInstall.psm1'
-    ModuleVersion     = '0.3.5'
+    ModuleVersion     = '0.3.6'
     GUID              = '15c113a4-8e18-48b0-831e-a1d8fe0b9f73'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -85,7 +85,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolInstall', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.5: corrects an example in the help for Install-Tool: the id for Node.js is node, not nodejs.'
+            ReleaseNotes = '0.3.6: works in PowerShell 7.0 and later, not only 7.4 and later. Every command now has full help: what it does, every parameter, and examples.'
         }
     }
 }

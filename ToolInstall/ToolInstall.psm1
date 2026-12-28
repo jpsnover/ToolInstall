@@ -5,8 +5,8 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
     $script:IsWindows = $true
     $script:IsMacOS = $false
     $script:IsLinux = $false
-} elseif ($PSVersionTable.PSVersion -lt [version]'7.4') {
-    throw "ToolInstall needs Windows PowerShell 5.1, or PowerShell 7.4 or later. This is $($PSVersionTable.PSVersion)."
+} elseif ($PSVersionTable.PSVersion -lt [version]'7.0') {
+    throw "ToolInstall needs Windows PowerShell 5.1, or PowerShell 7.0 or later. This is $($PSVersionTable.PSVersion)."
 }
 
 $script:ModuleRoot = $PSScriptRoot

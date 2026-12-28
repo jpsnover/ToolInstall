@@ -1,4 +1,5 @@
-# Runs the Pester suite on x64 and ARM64 Windows, in PowerShell 7 and Windows PowerShell 5.1.
+# Runs the Pester suite on x64 and ARM64 Windows, in PowerShell 7 and Windows PowerShell 5.1,
+# and on x64 in the oldest PowerShell 7 versions that the module supports.
 name: Tests
 
 on:
@@ -48,3 +49,33 @@ jobs:
           ./Scripts/Build-Module.ps1
           Import-Module ./out/ToolInstall/ToolInstall.psd1 -ErrorAction Stop
           if (-not (Get-TIRecipe -Command git)) { throw 'The built module has no catalog.' }
+
+  older:
+    name: x64, PowerShell ${{ matrix.version }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: 7.0.13, sha256: A93894F2DD8B508F78DFF6A774A678D4E45BA45ECB7F9409D24E4E3D7768D3A4 }
+          - { version: 7.2.24, sha256: A1CCB6D8AD52F917470A136C3752AF4465F261BCBE570CF44F52AA69AE6E867E }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test in PowerShell ${{ matrix.version }}
+        shell: powershell
+        env:
+          VERSION: ${{ matrix.version }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $zip = "$env:RUNNER_TEMP\pwsh.zip"; $dir = "$env:RUNNER_TEMP\pwsh-$env:VERSION"
+          Invoke-WebRequest "https://github.com/PowerShell/PowerShell/releases/download/v$env:VERSION/PowerShell-$env:VERSION-win-x64.zip" -OutFile $zip -UseBasicParsing
+          if ((Get-FileHash $zip).Hash -ne $env:SHA256) { throw 'The PowerShell download has the wrong hash.' }
+          Expand-Archive $zip $dir
+          $env:PATH = "$dir;$env:PATH"   # the tests start child processes with pwsh
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          & "$dir\pwsh.exe" -NoProfile -File ./Tests/Invoke-Tests.ps1
+          exit $LASTEXITCODE

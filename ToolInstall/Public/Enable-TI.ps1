@@ -1,4 +1,48 @@
 function Enable-TI {
+    <#
+    .SYNOPSIS
+        Turns ToolInstall on, so that typing a missing command offers to install it.
+    .DESCRIPTION
+        Hooks PowerShell's command lookup in this session. When you type a command that is not installed,
+        ToolInstall shows a plan, asks for consent, installs the tool and then runs what you typed.
+
+        Importing the module does not do this by itself. Install-Tool, Invoke-TI and the other commands
+        work without it. Use -Persist to turn it on in new sessions too, and Disable-TI to turn it off.
+    .PARAMETER Persist
+        Also adds a line to your PowerShell profile ($PROFILE), so new sessions start with ToolInstall on.
+        Running it again updates that line instead of adding another. PowerShell 7 and Windows PowerShell
+        have separate profiles, so run it once in each one you use.
+    .PARAMETER SuggestOnly
+        Shows which command would install the missing tool, but does not offer to install it. Only commands
+        in the catalog get a suggestion. Needs PowerShell 7.4 or later.
+    .PARAMETER Force
+        Registers the hook again, even if it is already on. Use it if another module has replaced the hook.
+    .PARAMETER PassThru
+        Returns an object with the properties Enabled, Mode (Fault or SuggestOnly) and Persisted.
+        Without it, the command returns nothing.
+    .PARAMETER WhatIf
+        Shows what would change, without changing it.
+    .PARAMETER Confirm
+        Asks before each change.
+    .EXAMPLE
+        Enable-TI
+
+        Turns ToolInstall on for this session only.
+    .EXAMPLE
+        Enable-TI -Persist
+
+        Turns it on now, and in new sessions through your profile.
+    .EXAMPLE
+        Enable-TI -SuggestOnly
+
+        Only suggests how to install a missing command.
+    .OUTPUTS
+        None, or a status object with -PassThru.
+    .LINK
+        Disable-TI
+    .LINK
+        Set-TIConfig
+    #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [switch]$Persist,
@@ -12,9 +56,9 @@ function Enable-TI {
     Initialize-TICatalogIndex
 
     if ($SuggestOnly) {
-        if ($PSVersionTable.PSVersion.Major -lt 6) {
+        if ($PSVersionTable.PSVersion -lt [version]'7.4') {
             # Feedback providers do not exist here. Change nothing, and never persist a line that cannot work.
-            Write-Error 'ToolInstall: -SuggestOnly needs PowerShell 7.4 or later. In Windows PowerShell, use Enable-TI without it.'
+            Write-Error 'ToolInstall: -SuggestOnly needs PowerShell 7.4 or later. Use Enable-TI without it.'
             return
         }
         if ($PSCmdlet.ShouldProcess('FeedbackProvider subsystem', 'Register ToolInstall suggest-only feedback provider')) {

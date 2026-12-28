@@ -193,6 +193,50 @@ Describe 'Google, Microsoft and AWS command-line tools' {
     }
 }
 
+Describe 'Command help' {
+    BeforeDiscovery {
+        $commands = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'ToolInstall\Public') -Filter *.ps1 | ForEach-Object { @{ Name = $_.BaseName } })
+    }
+    It 'describes <Name>, all its parameters, and gives examples that match them' -ForEach $commands {
+        $command = Get-Command $Name -Module ToolInstall
+        $help = Get-Help $Name -Full
+        $help.Synopsis | Should -Not -Match "^\s*$Name"   # what PowerShell shows when there is none
+        ($help.description.Text -join '') | Should -Not -BeNullOrEmpty
+        foreach ($p in @($command.Parameters.Keys | Where-Object { $_ -notin [System.Management.Automation.Cmdlet]::CommonParameters })) {
+            $text = @($help.parameters.parameter | Where-Object { $_.name -eq $p } | ForEach-Object { $_.description.Text }) -join ''
+            $text | Should -Not -BeNullOrEmpty -Because "-$p needs a description"
+        }
+        $examples = @($help.examples.example)
+        $examples.Count | Should -BeGreaterThan 0
+        $source = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) "ToolInstall\Public\$Name.ps1")) -replace "`r", ''
+        foreach ($m in [regex]::Matches($source, '(?ms)^    \.EXAMPLE\n(.+?)\n(?:\n(.+?))(?=^    \.|^    #>)')) {
+            $m.Groups[2].Value.Trim() | Should -Not -BeNullOrEmpty -Because "each example says what it does"
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($m.Groups[1].Value, [ref]$null, [ref]$errors)
+            $errors.Count | Should -Be 0 -Because $m.Groups[1].Value
+            foreach ($call in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $used = Get-Command $call.GetCommandName() -Module ToolInstall -ErrorAction SilentlyContinue
+                if ($null -eq $used) { continue }
+                foreach ($a in @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] })) {
+                    $a.ParameterName | Should -BeIn @($used.Parameters.Keys) -Because $call.Extent.Text
+                }
+            }
+        }
+    }
+    It 'names only real tools in the examples for Install-Tool' {
+        $ids = InModuleScope ToolInstall { @($script:ToolIdIndex.Keys) + @($script:CommandIndex.Keys) }
+        foreach ($id in 'ripgrep', 'jq', 'gh', 'rg', 'node') { $id | Should -BeIn $ids }
+    }
+    It 'is right that -Query is plain text: no case, no wildcards, and several words are a phrase' {
+        @(Find-TIRecipe kube).id | Should -Contain 'kubectl'
+        @(Find-TIRecipe KUBE).Count | Should -Be @(Find-TIRecipe kube).Count
+        @(Find-TIRecipe 'kube*').Count | Should -Be 0
+        @(Find-TIRecipe 'azure cli').id | Should -Contain 'azure-cli'
+        @(Find-TIRecipe 'cli azure').Count | Should -Be 0
+        @(Find-TIRecipe rg)[0].id | Should -Be 'ripgrep'
+    }
+}
+
 Describe 'The script that adds winget' {
     BeforeAll {
         # Runs the real script in a child PowerShell, with stand-ins for everything that would change the machine.
@@ -1616,7 +1660,7 @@ Describe 'Windows PowerShell and PowerShell 7 compatibility' {
             }
         } finally { $env:TOOLINSTALL_PROFILE_PATH = $old }
     }
-    It 'says -SuggestOnly is unavailable in Windows PowerShell and changes nothing' -Skip:($PSVersionTable.PSVersion.Major -ge 6) {
+    It 'says -SuggestOnly is unavailable before PowerShell 7.4 and changes nothing' -Skip:($PSVersionTable.PSVersion -ge [version]'7.4') {
         Enable-TI -SuggestOnly -ErrorAction SilentlyContinue -ErrorVariable err
         "$err" | Should -Match 'needs PowerShell 7\.4'
         InModuleScope ToolInstall { $script:HandlerEnabled | Should -BeFalse }

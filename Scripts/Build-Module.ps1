@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Builds the release copy of the ToolInstall module: one .psm1 with every script inlined.

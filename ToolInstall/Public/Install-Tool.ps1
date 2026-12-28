@@ -5,16 +5,53 @@ function Install-Tool {
     .DESCRIPTION
         Running this command is the consent, so ToolInstall shows no prompts. Windows may still ask for
         elevation, and machine policy still applies. Only the named tool is installed for each id, never
-        another provider of the same command. A command name works in place of an id when exactly one tool
-        provides it. A tool whose install failed here before is tried again. Setup that needs answers is left for Invoke-TISetup.
+        another provider of the same command. A tool whose install failed here before is tried again.
+        Setup that needs answers is left for Invoke-TISetup.
 
-        Without -Scope, the configured scope is used; a tool that does not support it is installed in the
-        other scope, with a warning. With -Scope, a tool that does not support it is an error.
         Each failure is a non-terminating error, and the remaining tools are still installed.
+        To find an id, use Find-TIRecipe.
+    .PARAMETER Id
+        One or more catalog ids, separated by commas, such as ripgrep, jq. Case does not matter, and
+        wildcards are not supported. A command name works in place of an id when exactly one tool provides
+        it, so rg installs ripgrep. If several tools provide it, the error lists their ids.
+    .PARAMETER Scope
+        CurrentUser installs for you only. AllUsers installs for everyone on the PC, and usually needs an
+        administrator. With -Scope, a tool that does not support that scope is an error. Without it, the
+        scope set with Set-TIConfig is used, and a tool that does not support it is installed in the other
+        scope, with a warning.
+    .PARAMETER WhatIf
+        Shows what would be installed, without installing it.
+    .PARAMETER Confirm
+        Asks before each install.
     .EXAMPLE
         Install-Tool -Id ripgrep, jq, gh
+
+        Installs three tools, and anything they need.
+    .EXAMPLE
+        Install-Tool rg
+
+        Installs ripgrep, the only catalog tool that provides the command rg.
     .EXAMPLE
         Install-Tool -Id node -Scope AllUsers -WhatIf
+
+        Shows what installing Node.js for all users would do.
+    .EXAMPLE
+        Find-TIRecipe kubectx | Install-Tool
+
+        Installs every tool that the search finds. Run the search alone first to see what that is.
+    .EXAMPLE
+        Get-Content .\tools.txt | Install-Tool
+
+        Installs the tools listed in a file, one id per line.
+    .INPUTS
+        System.String. Ids, or objects with an Id property such as those from Find-TIRecipe and Get-TIRecipe.
+    .OUTPUTS
+        ToolInstall.InstallResult, one for each tool that is installed. Status is Installed or
+        AlreadyInstalled. PendingSetup lists the setup steps that are left for you.
+    .LINK
+        Find-TIRecipe
+    .LINK
+        Invoke-TISetup
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(

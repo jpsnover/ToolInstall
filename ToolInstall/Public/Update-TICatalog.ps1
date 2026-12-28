@@ -1,4 +1,39 @@
 function Update-TICatalog {
+    <#
+    .SYNOPSIS
+        Gets a newer catalog from a web address or a file, without updating the module.
+    .DESCRIPTION
+        Checks the catalog and saves it in ToolInstall's data folder. It is used only while it is newer than
+        the one that came with the module, so a later module update takes over by itself. An invalid file is
+        rejected and nothing changes.
+
+        The catalog decides what gets installed, so use only a source that you trust.
+    .PARAMETER SourceUri
+        An https address, or the path of a file on this PC. Plain http is refused.
+    .PARAMETER ExpectedSha256
+        The SHA-256 hash that the file must have, as 64 hexadecimal digits. Any other file is rejected.
+    .PARAMETER RequireSignature
+        Accepts the file only if Windows reports a valid Authenticode signature for it. JSON files cannot
+        normally hold one, so this usually rejects the file. Use -ExpectedSha256 instead.
+    .PARAMETER OS
+        The operating system that the catalog is for. The default is this one, and the file must match.
+    .PARAMETER WhatIf
+        Shows which file would be updated, without downloading anything.
+    .PARAMETER Confirm
+        Asks before the update.
+    .EXAMPLE
+        Update-TICatalog https://raw.githubusercontent.com/jpsnover/ToolInstall/main/ToolInstall/Catalog/windows.json
+
+        Gets the latest catalog from the ToolInstall project.
+    .EXAMPLE
+        Update-TICatalog -SourceUri .\windows.json -ExpectedSha256 (Get-FileHash \\server\share\windows.json).Hash
+
+        Uses a local copy only if it is identical to the one on a server.
+    .OUTPUTS
+        An object with the properties Updated, OS, Version, Generated, ToolCount and Path.
+    .LINK
+        Get-TIRecipe
+    #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory, Position = 0)][string]$SourceUri,

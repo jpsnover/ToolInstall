@@ -1,4 +1,49 @@
 function Invoke-TI {
+    <#
+    .SYNOPSIS
+        Installs the tool that provides a command, with the same prompts as when you type the command.
+    .DESCRIPTION
+        Shows the plan, asks for consent, installs and checks the tool, and records the result. It does not
+        run the command afterwards. It works whether or not Enable-TI is on.
+
+        If you decline, or the tool cannot be found or installed, you get PowerShell's usual error that the
+        command is not recognized. Get-TIHistory shows what happened. To install without prompts, use
+        Install-Tool.
+    .PARAMETER Name
+        The command to install, as you would type it but without arguments, such as rg.
+    .PARAMETER Scope
+        Installs for CurrentUser or AllUsers. The default is the scope set with Set-TIConfig. The prompt
+        lets you change it.
+    .PARAMETER AdditionalCommands
+        More missing commands to install under the same prompt.
+    .PARAMETER Depth
+        For internal use: how many installs deep this call is. ToolInstall sets it when one install needs
+        another. Leave it at 0.
+    .PARAMETER ApprovedToolId
+        For internal use: Install-Tool sets it to say that you already consented. Use Install-Tool instead.
+    .PARAMETER WhatIf
+        Shows what would be installed and returns the plan, without installing anything.
+    .PARAMETER Confirm
+        Asks once more before the plan is shown.
+    .EXAMPLE
+        Invoke-TI rg
+
+        Offers to install ripgrep, which provides rg.
+    .EXAMPLE
+        Invoke-TI jq -AdditionalCommands rg, fd
+
+        Offers to install three tools with one prompt.
+    .EXAMPLE
+        (Invoke-TI tsc -WhatIf).Plan.Steps
+
+        Shows the steps without installing anything.
+    .OUTPUTS
+        ToolInstall.FaultResult, with properties such as Command, Path, ToolId, Package, Scope and ToolVersion.
+    .LINK
+        Resolve-TI
+    .LINK
+        Install-Tool
+    #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory, Position = 0)][string]$Name,

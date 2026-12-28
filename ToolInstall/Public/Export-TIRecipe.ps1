@@ -1,4 +1,36 @@
 function Export-TIRecipe {
+    <#
+    .SYNOPSIS
+        Exports what ToolInstall learned about a tool as JSON, ready to propose for the catalog.
+    .DESCRIPTION
+        ToolInstall records each tool that it installs in a learned catalog on this PC. This command returns
+        those entries, with your user name and profile folder removed from paths. Read the result before
+        you share it. Without -Id or -Command, it exports every learned entry.
+    .PARAMETER Id
+        Exports the learned entry with this id. It must be exact; case does not matter.
+    .PARAMETER Command
+        Exports the learned entries that provide this command. Ignored if you also give -Id.
+    .PARAMETER Path
+        Also writes the JSON to this file, and replaces the file if it exists.
+    .PARAMETER AsObject
+        Returns objects instead of JSON text.
+    .EXAMPLE
+        Export-TIRecipe ripgrep
+
+        Returns the learned entry for ripgrep as JSON.
+    .EXAMPLE
+        Export-TIRecipe -Command rg -Path .\ripgrep.json
+
+        Writes the entry to a file, for example to attach to a pull request.
+    .EXAMPLE
+        (Export-TIRecipe -Id ripgrep -AsObject).observations
+
+        Shows the recorded results of installing ripgrep on this PC.
+    .OUTPUTS
+        System.String with the JSON, or objects with -AsObject.
+    .LINK
+        Get-TIRecipe
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)][string]$Id,

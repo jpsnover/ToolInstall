@@ -1,4 +1,54 @@
 function Get-TIRecipe {
+    <#
+    .SYNOPSIS
+        Gets catalog entries by exact command, id, category or install method.
+    .DESCRIPTION
+        Returns the catalog entries that match every filter you give, sorted by id. Without filters it
+        returns the whole catalog. All filters need the exact value, but case does not matter and wildcards
+        are not supported. To search for part of a name, use Find-TIRecipe.
+    .PARAMETER Command
+        The command you would type, such as rg. More than one tool can provide the same command.
+    .PARAMETER Id
+        The catalog id of the tool, such as ripgrep.
+    .PARAMETER Layer
+        Which catalog to read. Shipped is the one that comes with the module or from Update-TICatalog.
+        Learned is what ToolInstall recorded on this PC. All, the default, is both together.
+    .PARAMETER Category
+        Returns only tools in this category, such as ai, cloud, data, kubernetes or security.
+    .PARAMETER Mechanism
+        Returns only tools that can be installed this way: winget, npm, uv or dotnet-tool.
+    .PARAMETER OS
+        Reads the catalog for another operating system. The default is this one. Only windows has a
+        catalog today.
+    .EXAMPLE
+        Get-TIRecipe rg
+
+        Gets the tools that provide the command rg.
+    .EXAMPLE
+        (Get-TIRecipe -Id ripgrep).recipes
+
+        Shows how ripgrep is installed: the package, its architectures and what it needs.
+    .EXAMPLE
+        Get-TIRecipe -Category kubernetes | Select-Object id, name, commands
+
+        Lists the Kubernetes tools.
+    .EXAMPLE
+        Get-TIRecipe -Mechanism npm -Category ai
+
+        Lists the AI tools that are installed with npm.
+    .EXAMPLE
+        Get-TIRecipe | Group-Object category -NoElement | Sort-Object Count -Descending
+
+        Lists every category and how many tools it has.
+    .EXAMPLE
+        Get-TIRecipe -Layer Learned
+
+        Shows what ToolInstall has learned from installs on this PC.
+    .OUTPUTS
+        Catalog entries, with properties such as id, name, category, commands and recipes.
+    .LINK
+        Find-TIRecipe
+    #>
     [CmdletBinding(DefaultParameterSetName = 'All')]
     param(
         [Parameter(ParameterSetName = 'ByCommand', Position = 0)][string]$Command,

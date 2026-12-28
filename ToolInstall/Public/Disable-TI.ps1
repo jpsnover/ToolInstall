@@ -1,4 +1,35 @@
 function Disable-TI {
+    <#
+    .SYNOPSIS
+        Turns ToolInstall off, so that missing commands give the normal PowerShell error again.
+    .DESCRIPTION
+        Removes the hook that Enable-TI added to this session, and puts back the one that was there before.
+        Tools that you installed stay installed.
+    .PARAMETER Persist
+        Also removes the line that Enable-TI -Persist added to your profile, so new sessions start with
+        ToolInstall off. It also removes the block that ToolInstall manages in your profile, which holds
+        the start-up lines of tools such as starship and zoxide, and the notepad alias.
+    .PARAMETER WhatIf
+        Shows what would change, without changing it.
+    .PARAMETER Confirm
+        Asks before each change.
+    .EXAMPLE
+        Disable-TI
+
+        Turns ToolInstall off for this session only.
+    .EXAMPLE
+        Disable-TI -Persist -WhatIf
+
+        Shows what would be removed from your profile, without removing it.
+    .EXAMPLE
+        Disable-TI -Persist
+
+        Turns it off for this session and for new ones.
+    .OUTPUTS
+        None.
+    .LINK
+        Enable-TI
+    #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [switch]$Persist
