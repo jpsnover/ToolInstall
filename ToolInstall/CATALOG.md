@@ -1,6 +1,6 @@
 # ToolInstall Shipped Catalog (Windows)
 
-Generated from `Catalog/windows.json` (version 2026.12.28.3, schema 1, date 2026-12-28).
+Generated from `Catalog/windows.json` (version 2026.12.28.4, schema 1, date 2026-12-28).
 
 ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT pros, security and data work on Windows 11.
 
@@ -8,7 +8,7 @@ ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT p
 
 - **Tools**: 310
 - **Unique commands**: 416
-- **Native ARM64 packages**: 141
+- **Native ARM64 packages**: 142
 
 ## Tools
 
@@ -162,7 +162,7 @@ ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT p
 | less (`less`) | `less` | cli | winget | `jftuga.less` | x64, arm64, x86, arm | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | litecli (`litecli`) | `litecli` | data | uv | `litecli` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | LiteLLM (`litellm`) | `litellm` | ai | uv | `litellm` | x64 | CurrentUser | `%USERPROFILE%\.local\bin` |
-| llama.cpp (`llama-cpp`) | `llama-server`, `llama-cli` | ai | winget | `ggml.llamacpp` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
+| llama.cpp (`llama-cpp`) | `llama-server`, `llama-cli` | ai | winget | `ggml.llamacpp` | x64, arm64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | LLM (`llm`) | `llm` | ai | uv | `llm` | any | CurrentUser | `%USERPROFILE%\.local\bin` |
 | LLVM (`llvm`) | `clang`, `clang++`, `lld`, `clang-format`, `clang-tidy`, `clangd`, `lldb` | build | winget | `LLVM.LLVM` | x64, arm64 | *installer decides* | `%ProgramFiles%\LLVM\bin` |
 | LM Studio (`lmstudio`) | `lms` | ai | winget | `ElementLabs.LMStudio` | x64, arm64 | CurrentUser, AllUsers | `%USERPROFILE%\.lmstudio\bin` |
@@ -279,7 +279,7 @@ ToolInstall seed catalog: 310 command-line tools for developers, AI coders, IT p
 | tealdeer (`tealdeer`) | `tldr` | cli | winget | `dbrgn.tealdeer` | x64 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Eclipse Temurin JDK 25 (`temurin`) | `java`, `javac`, `jar` | runtime | winget | `EclipseAdoptium.Temurin.25.JDK` | x64 | AllUsers | *discovered* |
 | Terraform (`terraform`) | `terraform` | iac | winget | `Hashicorp.Terraform` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
-| Tesseract OCR (`tesseract`) | `tesseract` | media | winget | `UB-Mannheim.TesseractOCR` | x64, x86 | *installer decides* | `%ProgramFiles%\Tesseract-OCR` |
+| Tesseract OCR (`tesseract`) | `tesseract` | media | winget | `UB-Mannheim.TesseractOCR` | x86 | *installer decides* | `%ProgramFiles%\Tesseract-OCR` |
 | TFLint (`tflint`) | `tflint` | iac | winget | `TerraformLinters.tflint` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
 | Azure DevOps extension CLI (`tfx`) | `tfx` | cli | npm | `tfx-cli` | any | CurrentUser | `%APPDATA%\npm` |
 | tokei (`tokei`) | `tokei` | cli | winget | `XAMPPRocky.Tokei` | x64, x86 | *installer decides* | `%LOCALAPPDATA%\Microsoft\WinGet\Links`<br>`%ProgramFiles%\WinGet\Links` |
