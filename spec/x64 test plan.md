@@ -1,9 +1,9 @@
 # What to do when we have an x64 PC
 
-Written 2026-12-28, for ToolInstall 0.3.3 and catalog data version 2026.12.28.2.
+Written 2026-12-28, for ToolInstall 0.3.4 and catalog data version 2026.12.28.2.
 
-ToolInstall has been built and tested on one ARM64 PC. Most users probably have x64 (Intel or AMD) PCs, and we
-have not tested a full install of any catalog tool on one. "x86 PC" here means a 64-bit Intel or AMD PC: Windows 11 has no
+ToolInstall has been built and tested on one ARM64 PC. Most users probably have x64 (Intel or AMD) PCs. On
+x64, we have tested full installs of only a few small tools, on GitHub's hosted machines. "x86 PC" here means a 64-bit Intel or AMD PC: Windows 11 has no
 32-bit edition.
 
 The work is in priority order. If there is only an hour, do parts 1 to 3.
@@ -19,10 +19,11 @@ The work is in priority order. If there is only an hour, do parts 1 to 3.
 
 ## 1. Run the automated tests
 
-- [ ] Run `Tests/ToolInstall.Tests.ps1` with Pester 5 in PowerShell 7 and in Windows PowerShell 5.1.
+- [x] Run `Tests/ToolInstall.Tests.ps1` with Pester 5 in PowerShell 7 and in Windows PowerShell 5.1. GitHub now does
+  this on x64 and ARM64 for every push. The first run found two tests that assumed ARM64; they are fixed.
 
-On ARM64, 0.3.3 passes 200 tests in PowerShell 7 with 1 skipped (it is for 5.1 only), and all 201 in 5.1. A new
-failure on x64 probably means a test or the module assumes ARM64.
+A few tests are skipped on GitHub's machines, mostly because the session there has administrator rights. Run the suite once in a
+normal window on the PC to cover them.
 
 ## 2. Test a bare machine
 
@@ -101,9 +102,11 @@ prerequisites, so run `Install-Tool node, uv, dotnet` first.
 GitHub's hosted runners include x64 Windows (`windows-latest`) and Windows 11 on ARM64 (`windows-11-arm`), and standard
 runners are free for public repositories.
 
-- [ ] Run the tests on both, in both editions of PowerShell, on every push. This covers part 1.
-- [ ] Run `Test-TIRecipe` over the catalog on a schedule. This covers most of part 5 and catches packages that are
-  renamed or withdrawn.
+- [x] Run the tests on both, in both editions of PowerShell, on every push (`.github/workflows/tests.yml`). This covers part 1.
+- [x] Run `Test-TIRecipe` over the catalog every Monday (`.github/workflows/catalog.yml`). This covers most of part 5 and
+  catches packages that are renamed or withdrawn.
+- [ ] Go through the first full catalog run, and fix or remove what failed. So far only `clasp`, `gws`, `cfn-lint`, `mxc`, `a365`
+  and `jq` have been tried; one of the six was already on the machine and was skipped.
 
 Runners do not replace the PC. The x64 ones run Windows Server, not Windows 11, and come with many tools already
 installed, so parts 2 and 3 still need an x64 PC with Sandbox.

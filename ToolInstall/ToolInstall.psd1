@@ -1,6 +1,6 @@
 @{
     RootModule        = 'ToolInstall.psm1'
-    ModuleVersion     = '0.3.3'
+    ModuleVersion     = '0.3.4'
     GUID              = '15c113a4-8e18-48b0-831e-a1d8fe0b9f73'
     Author            = 'Jeffrey Snover'
     CompanyName       = 'Jeffrey Snover'
@@ -85,7 +85,7 @@
     PrivateData       = @{
         PSData = @{
             Tags         = @('CommandNotFound', 'PackageManager', 'WinGet', 'Automation', 'CLI', 'ToolInstall', 'PSEdition_Desktop', 'PSEdition_Core', 'Windows')
-            ReleaseNotes = '0.3.3: 20 more command-line tools: Microsoft MXC (wxc-exec); Google gwscli, gws, gemini-api, firebase, clasp and agy; Microsoft workiq, atk, swa, tfx, fab, a365, aspire and winapp; AWS cdk, agentcore, eb and cfn-lint. Finds npm tools whose programs are inside the package, in any npm global folder.'
+            ReleaseNotes = '0.3.4: adding winget to a PC that lacks it now falls back to the latest release when the first attempt fails, which fixes "Not Found" on ARM64 PCs, and says why when nothing works.'
         }
     }
 }
