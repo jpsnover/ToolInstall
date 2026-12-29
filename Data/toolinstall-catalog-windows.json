@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026.12.28.3",
+  "version": "2026.12.28.4",
   "os": "windows",
   "osTarget": "Windows 11",
   "generated": "2026-12-28",
@@ -28,7 +28,7 @@
       "manifest": 231,
       "partial": 6
     },
-    "nativeArm64": 141,
+    "nativeArm64": 142,
     "commandsWithSeveralProviders": {
       "autoruns": [
         "autoruns",
@@ -2186,7 +2186,8 @@
           ],
           "scopes": [],
           "installerTypes": [
-            "zip/portable"
+            "zip/portable",
+            "wix"
           ],
           "minOS": null,
           "path": {
@@ -2198,8 +2199,8 @@
           },
           "provenance": {
             "source": "winget-pkgs",
-            "manifestVersion": "v1.0.104",
-            "checked": "2026-12-23"
+            "manifestVersion": "1.0.129",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -3484,8 +3485,8 @@
           ],
           "provenance": {
             "source": "winget-pkgs",
-            "manifestVersion": "596.0.1",
-            "checked": "2026-12-23"
+            "manifestVersion": "596.0.2",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -5493,7 +5494,8 @@
             "winget"
           ],
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ],
           "scopes": [],
           "installerTypes": [
@@ -5509,8 +5511,8 @@
           },
           "provenance": {
             "source": "winget-pkgs",
-            "manifestVersion": "b9994",
-            "checked": "2026-12-23"
+            "manifestVersion": "b13741",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -8685,11 +8687,11 @@
           "installerTypes": [
             "nullsoft"
           ],
-          "minOS": "10.0.0.0",
+          "minOS": null,
           "provenance": {
             "source": "winget-pkgs",
-            "manifestVersion": "7.4 2023-08-01 r5530 (sf-7.4-1)",
-            "checked": "2026-12-23"
+            "manifestVersion": "7.5",
+            "checked": "2026-12-28"
           }
         }
       ],
@@ -9400,7 +9402,6 @@
             "winget"
           ],
           "arch": [
-            "x64",
             "x86"
           ],
           "scopes": [],
@@ -14071,11 +14072,11 @@
             ],
             "persist": "manager"
           },
-          "runtime": "python >=3.10",
+          "runtime": "python >=3.11",
           "provenance": {
             "source": "pypi.org",
-            "manifestVersion": "4.7.1",
-            "checked": "2026-12-23"
+            "manifestVersion": "4.8.1",
+            "checked": "2026-12-28"
           }
         }
       ],
