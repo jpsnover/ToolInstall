@@ -1631,6 +1631,37 @@ Describe 'Fault path end to end' {
     }
 }
 
+Describe 'Settings saved by an older version' {
+    BeforeEach {
+        $script:settingsDir = $env:TOOLINSTALL_DATA_DIR
+        $env:TOOLINSTALL_DATA_DIR = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $env:TOOLINSTALL_DATA_DIR
+        $script:settingsFile = Join-Path $env:TOOLINSTALL_DATA_DIR 'config.json'
+    }
+    AfterEach {
+        $env:TOOLINSTALL_DATA_DIR = $script:settingsDir
+        InModuleScope ToolInstall { $null = Get-TIEffectiveConfig -Refresh }
+    }
+    It 'does not keep the old default FaultOrigin, but keeps the other settings' {
+        Set-Content $script:settingsFile '{ "FaultOrigin": "Runspace", "MaxDepth": 3 }'
+        InModuleScope ToolInstall { $null = Get-TIEffectiveConfig -Refresh }
+        (Get-TIConfig).FaultOrigin | Should -Be 'Script'
+        (Get-TIConfig).MaxDepth | Should -Be 3
+    }
+    It 'keeps FaultOrigin Any' {
+        Set-Content $script:settingsFile '{ "FaultOrigin": "Any" }'
+        InModuleScope ToolInstall { $null = Get-TIEffectiveConfig -Refresh }
+        (Get-TIConfig).FaultOrigin | Should -Be 'Any'
+    }
+    It 'keeps Runspace when it is chosen now, also after another setting is changed' {
+        Set-Content $script:settingsFile '{ "FaultOrigin": "Runspace" }'
+        $null = Set-TIConfig -FaultOrigin Runspace -Confirm:$false
+        $null = Set-TIConfig -MaxDepth 4 -Confirm:$false
+        InModuleScope ToolInstall { $null = Get-TIEffectiveConfig -Refresh }
+        (Get-TIConfig).FaultOrigin | Should -Be 'Runspace'
+    }
+}
+
 Describe 'Processor type' {
     It 'uses the value of Windows when .NET gives none' {
         InModuleScope ToolInstall {

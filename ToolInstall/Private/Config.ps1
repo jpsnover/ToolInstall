@@ -83,6 +83,12 @@ function Get-TIUserConfigRaw {
                     $defaults[$k] = $loaded[$k]
                 }
             }
+            # Up to 0.3.9 every setting was saved, also those that nobody had changed. So Runspace in such a file is
+            # most likely only the default of that time, and would keep missing commands in scripts from being offered.
+            if (-not $loaded.ContainsKey('SettingsVersion') -and $loaded['FaultOrigin'] -eq 'Runspace') {
+                $defaults['FaultOrigin'] = 'Script'
+                Write-TIFallback "'$path' was saved by an older version, with its default FaultOrigin 'Runspace'" "the new default 'Script'; Set-TIConfig -FaultOrigin Runspace goes back"
+            }
         } catch {
             Write-TIFallback "Failed reading user config at '$path'" 'the default settings' $_ -ShowOnce
         }
@@ -230,7 +236,9 @@ function Save-TIUserConfig {
     }
     $path = Get-TIConfigPath
     $tmp = "$path.tmp.$([Guid]::NewGuid().ToString('N'))"
-    $json = $UserConfig | ConvertTo-Json -Depth 10
+    $data = [ordered]@{ SettingsVersion = 2 }
+    foreach ($k in $UserConfig.Keys) { $data[$k] = $UserConfig[$k] }
+    $json = $data | ConvertTo-Json -Depth 10
     [System.IO.File]::WriteAllText($tmp, $json, [System.Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $tmp -Destination $path -Force
 
